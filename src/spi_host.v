@@ -93,6 +93,8 @@ module spi_host #(
     reg [7:0]  cmd;         // byte 0
     reg [7:0]  b1, b2, b3;  // bytes 1, 2, 3
     reg [7:0]  tx_shift;    // byte being sent on MISO, bit 7 first
+    reg [7:0]  tx_next;     // next reply byte, waiting for the next falling edge of SCK
+    reg        tx_load;     // 1 = put tx_next on MISO at the next falling edge
     reg [7:0]  rd_lo;       // low byte of the word read by command 05
 
     wire [7:0] rx_byte = {shift_in, mosi_bit};   // complete byte on the 8th rising edge
@@ -144,6 +146,8 @@ module spi_host #(
             b2        <= 8'd0;
             b3        <= 8'd0;
             tx_shift  <= 8'd0;
+            tx_next   <= 8'd0;
+            tx_load   <= 1'b0;
             rd_lo     <= 8'd0;
             imem_we   <= 1'b0;
             imem_addr <= 5'd0;
@@ -169,11 +173,21 @@ module spi_host #(
                 bit_cnt  <= 3'd0;
                 byte_idx <= 3'd0;
                 tx_shift <= 8'd0;
+                tx_load  <= 1'b0;
             end else begin
-                // MISO: move to the next bit on each falling edge,
-                // except the falling edge just after a new byte was loaded
-                if (sck_fall && bit_cnt != 3'd0)
-                    tx_shift <= {tx_shift[6:0], 1'b0};
+                // MISO changes ONLY on falling edges of SCK (SPI mode 0).
+                // The falling edge just after a byte ends loads the next reply byte;
+                // every other falling edge moves to the next bit.
+                // (Loading it at byte_done, ~60 ns after a RISING edge, broke the hold time of the
+                //  previous byte's last bit for hosts that sample slightly after the edge, e.g. the ESP32.)
+                if (sck_fall) begin
+                    if (tx_load) begin
+                        tx_shift <= tx_next;
+                        tx_load  <= 1'b0;
+                    end else if (bit_cnt != 3'd0) begin
+                        tx_shift <= {tx_shift[6:0], 1'b0};
+                    end
+                end
 
                 if (sck_rise) begin
                     shift_in <= rx_byte[6:0];
@@ -183,17 +197,21 @@ module spi_host #(
                 if (byte_done) begin
                     if (byte_idx != 3'd7) byte_idx <= byte_idx + 3'd1;
 
+                    // Reply for the next byte: 00 unless the command sets something below
+                    tx_next <= 8'd0;
+                    tx_load <= 1'b1;
+
                     case (byte_idx)
                         3'd0: begin
                             cmd <= rx_byte;
-                            if (rx_byte == 8'h06) tx_shift <= status;
+                            if (rx_byte == 8'h06) tx_next <= status;
                         end
                         3'd1: begin
                             b1 <= rx_byte;
                             case (cmd)
                                 8'h03: run_mask <= rx_byte;
                                 8'h05: begin
-                                    tx_shift <= rd_word[15:8];
+                                    tx_next  <= rd_word[15:8];
                                     rd_lo    <= rd_word[7:0];
                                     if (rd_valid) rxq_pop <= rd_sm_onehot;
                                 end
@@ -203,7 +221,7 @@ module spi_host #(
                         end
                         3'd2: begin
                             b2 <= rx_byte;
-                            if (cmd == 8'h05) tx_shift <= rd_lo;
+                            if (cmd == 8'h05) tx_next <= rd_lo;
                         end
                         3'd3: begin
                             b3 <= rx_byte;
