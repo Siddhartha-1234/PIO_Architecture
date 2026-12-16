@@ -9,11 +9,11 @@ Status on 16 Dec 2026:
 | Check | Result |
 |---|---|
 | Verilator lint (`-Wall`) | clean |
-| cocotb RTL tests | 10 / 10 pass |
+| cocotb RTL tests | 11 / 11 pass (17 Dec: + SPI hold-time test, after the MISO fix) |
 | SPI host link | passes at SCK = clk/16, clk/8 and clk/6 in simulation |
 | Size (generic Yosys, not IHP) | about 10,300 cells, 1,282 flip-flops |
 | Harden (8x4, 50 MHz, local) | clean: 14,337 std cells, 17.9 % used, setup +4.30 ns, hold +0.11 ns, 0 DRC / LVS / antenna |
-| Gate-level simulation | 10 / 10 pass |
+| Gate-level simulation | 10 / 10 pass (16 Dec, before the MISO fix: re-run needed) |
 | GitHub Actions precheck | not run yet (not a git repo yet) |
 
 ---
@@ -501,27 +501,47 @@ Read the status byte (bit 1 or bit 3) first.
 ```verilog
 assign miso = selected ? tx_shift[7] : 1'b0;
 ...
-if (sck_fall && bit_cnt != 3'd0)
-    tx_shift <= {tx_shift[6:0], 1'b0};
+if (sck_fall) begin
+    if (tx_load) begin                       // first falling edge after a byte ended:
+        tx_shift <= tx_next;                 //   the next reply byte goes on MISO now
+        tx_load  <= 1'b0;
+    end else if (bit_cnt != 3'd0) begin      // every other falling edge: next bit
+        tx_shift <= {tx_shift[6:0], 1'b0};
+    end
+end
+...
+if (byte_done) begin                         // 8th RISING edge of a byte
+    tx_next <= 8'h00;  tx_load <= 1'b1;      // reply for the next byte: 00 unless set below
+    ...  tx_next <= status / rd_word[15:8] / rd_lo;
+end
 ```
 
-SPI mode 0: the master reads MISO on the **rising** edge of SCK. So we must change MISO on the **falling**
-edge, half a period before the next read.
+SPI mode 0: the master reads MISO on the **rising** edge of SCK. So MISO may change **only on falling
+edges**, half a period away from any read. That includes the change from one byte to the next.
 
 - `tx_shift[7]` is always on the MISO pin.
-- On each falling edge, `tx_shift` moves left by one, so the next bit comes out.
-- **Except** the falling edge just after a byte ends. At that moment `bit_cnt` is 0, and `tx_shift` was just
-  loaded with a new byte on the rising edge before it. If it shifted now, bit 7 of the new byte would be lost
-  before the master read it.
+- On each falling edge inside a byte, `tx_shift` moves left by one, so the next bit comes out.
+- When a byte ends (`byte_done`, on a rising edge), the next reply byte is only **prepared** in `tx_next`.
+  It goes on MISO at the **next falling edge**. Until then the last bit of the previous byte stays valid.
+
+**Why (a bug found on the FPGA, 17 Dec 2026).** The first version wrote the next reply byte straight into
+`tx_shift` at `byte_done`. The chip sees SCK edges 2–3 clocks late, so MISO changed about **60 ns after the
+rising edge** where the host reads the previous byte's last bit. A host that reads exactly at the edge (the
+original simulation) never noticed. The ESP32 reads a little later and got the next byte's first bit instead:
+`0xCB34` was read as `0xCA34`. Only the last bit of the high byte of command 05 was affected, and only when it
+differed from the first bit of the low byte. The fix gives that bit a hold time of half an SCK period.
+`test_spi_read_hold_time` reads 11 words with the host sampling at 0–95 % of the half period after the edge:
+the old code fails (9 wrong words from 80 ns on), the fixed code passes.
 
 Example: `06 00`, status = `0x0A`:
 
 ```
  byte:          |-------- 06 (command) --------|-------- 00 (dummy) ---------|
  SCK rising:     1  2  3  4  5  6  7  8          1  2  3  4  5  6  7  8
- tx_shift:      00000000 ............... →0A    0A→14→28→50→A0→40→80→00
+ tx_next:                               0A (prepared at the 8th rising edge)
+ tx_shift:      00000000 ..............00 ↓0A  0A→14→28→50→A0→40→80→00
  MISO (bit 7):   0  0  0  0  0  0  0  0          0  0  0  0  1  0  1  0  = 0x0A
-                                       ^ 8th rising edge: byte_done, cmd = 06, tx_shift = status
+                                         ^ falling edge after the 8th rising edge: tx_shift = tx_next
 ```
 
 **Speed limit.** The chip sees an SCK edge about 2–3 clocks after it happens (synchroniser), and MISO changes

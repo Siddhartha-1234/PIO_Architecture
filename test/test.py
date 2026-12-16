@@ -10,7 +10,7 @@ import os
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 from pio_asm import (jmp, wait, in_, out, push, pull, mov, irq, set_,
                      SET_CLKDIV, SET_PINS, SET_EXECCTRL, SET_WRAP, SET_PC,
@@ -32,6 +32,9 @@ class Host:
     def __init__(self, dut):
         self.dut = dut
         self.ui = 1 << CS            # CS_n high, SCK low
+        # > 0: read MISO this many ns AFTER the SCK rising edge, like a real host whose input path
+        # is slower than an ideal one. 0 = read just before the edge (ideal host).
+        self.sample_delay_ns = 0
 
     def _drive(self):
         self.dut.ui_in.value = self.ui
@@ -64,9 +67,15 @@ class Host:
             for i in range(7, -1, -1):
                 self.set_ui(MOSI, (byte >> i) & 1)
                 await self.cycles(SPI_HALF)
-                got = (got << 1) | ((int(self.dut.uo_out.value) >> MISO) & 1)
-                self.set_ui(SCK, 1)                  # rising edge: both sides sample
-                await self.cycles(SPI_HALF)
+                if self.sample_delay_ns:
+                    self.set_ui(SCK, 1)              # rising edge, host reads a little later
+                    await Timer(self.sample_delay_ns, unit="ns")
+                    got = (got << 1) | ((int(self.dut.uo_out.value) >> MISO) & 1)
+                    await self.cycles(SPI_HALF)
+                else:
+                    got = (got << 1) | ((int(self.dut.uo_out.value) >> MISO) & 1)
+                    self.set_ui(SCK, 1)              # rising edge: both sides sample
+                    await self.cycles(SPI_HALF)
                 self.set_ui(SCK, 0)
             answer.append(got)
         await self.cycles(SPI_HALF)
@@ -471,3 +480,33 @@ async def test_queue_full_and_stop(dut):
     await host.run(0b01)             # clock divider 1: 80 clocks per frame
     await host.cycles(400)
     assert (await host.status()) & 0x01 == 0, "running SM should have drained the queue"
+
+
+@cocotb.test()
+async def test_spi_read_hold_time(dut):
+    """MISO must hold each bit until the falling edge, also between bytes.
+
+    Found on the FPGA with an ESP32 host (17 Dec 2026): the next reply byte was loaded ~60 ns after
+    the 8th RISING edge, so a host reading slightly after the edge got the last bit of the high byte
+    wrong (0xCB34 read as 0xCA34). The host here reads at 0-95 % of the half period after the edge.
+    """
+    host = Host(dut)
+    await host.reset()
+    echo = [pull(), mov("isr", "osr"), push()]          # every pushed word comes straight back
+    await host.load(0, echo)
+    await host.setting(0, SET_WRAP, wrap(0, 2))
+    await host.setting(0, SET_PC, 0)
+    await host.run(0b01)
+    words = [0xCB34, 0x5DA2, 0xED12, 0x0100, 0x0180, 0xFF00, 0x7F7F, 0x8080, 0x0B62, 0xAAAA, 0x5555]
+    half_ns = SPI_HALF * 20
+    for frac in (0, 0.25, 0.5, 0.75, 0.95):
+        host.sample_delay_ns = round(frac * half_ns)
+        bad = []
+        for w in words:
+            await host.push(0, w)
+            got = await host.read(0)
+            if got != w:
+                bad.append(f"{w:04X}->{got:04X}")
+        dut._log.info(f"host reads MISO {host.sample_delay_ns:3d} ns after SCK rises: "
+                      f"{len(bad)} wrong {bad}")
+        assert not bad, f"reading {host.sample_delay_ns} ns after the edge: {bad}"
