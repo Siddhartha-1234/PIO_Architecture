@@ -5,10 +5,12 @@
 //
 // SPI mode 0 (CPOL=0, CPHA=0), most significant bit first.
 // SCK, CS_n and MOSI are sampled with the system clock, so keep SCK at or
-// below clk/8 (6.25 MHz at 50 MHz).
+// below clk/8 (6 MHz at 48 MHz).
 //
 // Commands (first byte after CS_n falls):
-//   01 addr hi lo        write instruction {hi,lo} to program memory[addr]
+//   01 addr hi lo        write instruction {hi,lo} to program memory[addr[5:0]]
+//                        addr[7:6]: 00 = the memories of ALL state machines,
+//                        01 = only state machine 0, 10 = only state machine 1
 //   02 sm sel hi lo      write setting sel of state machine sm
 //   03 mask              run (1) or stop (0) each state machine
 //   04 sm hi lo          push {hi,lo} into the transmit queue of sm
@@ -16,11 +18,25 @@
 //                        the chip answers hi, lo on the two dummy bytes
 //   06 xx                read the status byte (answered on the dummy byte)
 //   07 mask              clear IRQ flags (1 = clear)
+//   08 sm xx xx          error report of sm, on the two dummy bytes:
+//                        {stopped, error, 0, code[4:0]} and the address it is at
+//   09 mask              reset. Bit s = state machine s (registers, queues, error; it
+//                        restarts at its start address, the program stays loaded),
+//                        bits 2, 3 = only empty the queues of state machine 0, 1, which runs on,
+//                        bit 5 = also put the settings of the machines in bits 0, 1 back to the defaults,
+//                        bit 6 = clear the IRQ flags, bit 7 = outputs low, pins released
+//   0A xx                read the design version (20 hex = v2.0; v1 answers 00)
+//   0B sm 00 {xx xx 00}  fast read of the receive queue of sm: the chip answers the status
+//                        byte, then hi, lo, the next status byte, hi, lo, ... for as long as
+//                        the host keeps CS_n low. Stop after a status byte that shows an empty
+//                        queue (or after any status byte): a word is only taken once its hi
+//                        byte was read. 3 bytes per word instead of two transactions
 
 `default_nettype none
 
 module spi_host #(
-    parameter NUM_SM = 2
+    parameter NUM_SM = 2,
+    parameter AW     = 6
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
@@ -39,14 +55,24 @@ module spi_host #(
     input  wire [NUM_SM-1:0]    rxq_empty,
     output reg  [NUM_SM-1:0]    rxq_pop,
 
+    // Error reports (command 08)
+    input  wire [NUM_SM*8-1:0]  err_byte,
+    input  wire [NUM_SM*AW-1:0] sm_pc,
+
+    // Reset (command 09), one-cycle strobes
+    output reg  [NUM_SM-1:0]    rst_sm,
+    output reg  [NUM_SM-1:0]    rst_cfg,
+    output reg  [NUM_SM-1:0]    rst_q,
+    output reg                  rst_pins,
+
     // Program memory write (command 01)
-    output reg                  imem_we,
-    output reg  [4:0]           imem_addr,
+    output reg  [NUM_SM-1:0]    imem_we,
+    output reg  [AW-1:0]        imem_addr,
     output reg  [15:0]          imem_data,
 
     // State machine settings (command 02)
     output reg  [NUM_SM-1:0]    cfg_we,
-    output reg  [2:0]           cfg_sel,
+    output reg  [3:0]           cfg_sel,
     output reg  [15:0]          cfg_data,
 
     // Run mask (command 03)
@@ -63,6 +89,8 @@ module spi_host #(
     // ------------------------------------------------------------------
     // Synchronise the SPI pins and find SCK edges
     // ------------------------------------------------------------------
+    localparam VERSION = 8'h20;
+
     reg [2:0] sck_s;
     reg [1:0] cs_s;
     reg [1:0] mosi_s;
@@ -96,37 +124,49 @@ module spi_host #(
     reg [7:0]  tx_next;     // next reply byte, waiting for the next falling edge of SCK
     reg        tx_load;     // 1 = put tx_next on MISO at the next falling edge
     reg [7:0]  rd_lo;       // low byte of the word read by command 05
+    reg [1:0]  rd_step;     // command 0B: the byte on MISO now is 1 = a status byte, 2 = hi, 3 = lo
+    reg        rd_go;       // command 0B: that status byte announced a word
 
     wire [7:0] rx_byte = {shift_in, mosi_bit};   // complete byte on the 8th rising edge
     wire       byte_done = sck_rise && (bit_cnt == 3'd7);
 
     assign miso = selected ? tx_shift[7] : 1'b0;
 
-    // Receive-queue word for the state machine named in rx_byte (command 05)
+    // Receive-queue word for the state machine named in byte 1 (commands 05, 08 and 0B)
     wire [NUM_SM-1:0] rd_sm_onehot;
     wire [15:0]       rd_word;
     wire              rd_valid;
 
     // One-hot "which state machine" decodes, one bit per state machine:
-    //   rd_sm_onehot: from the byte being received now (command 05)
+    //   rd_sm_onehot: from byte 1, also while it is still being received (commands 05, 08, 0B)
     //   b1_onehot:    from the stored byte 1 (commands 02 and 04)
     wire [NUM_SM-1:0] b1_onehot;
+    wire [NUM_SM-1:0] mem_sel;          // which program memories command 01 writes
 
     genvar s;
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_sel
-            assign rd_sm_onehot[s] = (rx_byte == s);
+            assign rd_sm_onehot[s] = (((byte_idx == 3'd1) ? rx_byte : b1) == s);
             assign b1_onehot[s]    = (b1 == s);
+            assign mem_sel[s]      = (b1[7:6] == 2'd0) || (b1[7:6] == s + 1);
         end
     endgenerate
 
     reg [15:0] rd_word_r;
     reg        rd_valid_r;
+    reg [7:0]  er_byte;         // command 08: report and address of the named state machine
+    reg [7:0]  er_pc;
     integer    k;
     always @(*) begin
         rd_word_r  = 16'd0;
         rd_valid_r = 1'b0;
+        er_byte    = 8'd0;
+        er_pc      = 8'd0;
         for (k = 0; k < NUM_SM; k = k + 1) begin
+            if (rd_sm_onehot[k]) begin
+                er_byte = err_byte[k*8 +: 8];
+                er_pc   = {{(8-AW){1'b0}}, sm_pc[k*AW +: AW]};
+            end
             if (rd_sm_onehot[k] && !rxq_empty[k]) begin
                 rd_word_r  = rxq_data[k*16 +: 16];
                 rd_valid_r = 1'b1;
@@ -138,6 +178,8 @@ module spi_host #(
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
+            rd_step   <= 2'd0;
+            rd_go     <= 1'b0;
             bit_cnt   <= 3'd0;
             shift_in  <= 7'd0;
             byte_idx  <= 3'd0;
@@ -149,24 +191,32 @@ module spi_host #(
             tx_next   <= 8'd0;
             tx_load   <= 1'b0;
             rd_lo     <= 8'd0;
-            imem_we   <= 1'b0;
-            imem_addr <= 5'd0;
+            imem_we   <= {NUM_SM{1'b0}};
+            imem_addr <= {AW{1'b0}};
             imem_data <= 16'd0;
             cfg_we    <= {NUM_SM{1'b0}};
-            cfg_sel   <= 3'd0;
+            cfg_sel   <= 4'd0;
             cfg_data  <= 16'd0;
             run_mask  <= 8'd0;
             txq_push  <= {NUM_SM{1'b0}};
             txq_data  <= 16'd0;
             rxq_pop   <= {NUM_SM{1'b0}};
             irq_clr   <= 2'b00;
+            rst_sm    <= {NUM_SM{1'b0}};
+            rst_cfg   <= {NUM_SM{1'b0}};
+            rst_q     <= {NUM_SM{1'b0}};
+            rst_pins  <= 1'b0;
         end else begin
             // Strobes last one clock cycle
-            imem_we  <= 1'b0;
+            imem_we  <= {NUM_SM{1'b0}};
             cfg_we   <= {NUM_SM{1'b0}};
             txq_push <= {NUM_SM{1'b0}};
             rxq_pop  <= {NUM_SM{1'b0}};
             irq_clr  <= 2'b00;
+            rst_sm   <= {NUM_SM{1'b0}};
+            rst_cfg  <= {NUM_SM{1'b0}};
+            rst_q    <= {NUM_SM{1'b0}};
+            rst_pins <= 1'b0;
 
             if (!selected) begin
                 // CS_n high: get ready for the next command
@@ -205,6 +255,7 @@ module spi_host #(
                         3'd0: begin
                             cmd <= rx_byte;
                             if (rx_byte == 8'h06) tx_next <= status;
+                            if (rx_byte == 8'h0A) tx_next <= VERSION;
                         end
                         3'd1: begin
                             b1 <= rx_byte;
@@ -216,19 +267,35 @@ module spi_host #(
                                     if (rd_valid) rxq_pop <= rd_sm_onehot;
                                 end
                                 8'h07: irq_clr <= rx_byte[1:0];
+                                8'h0B: begin
+                                    tx_next <= status;
+                                    rd_go   <= rd_valid;
+                                    rd_step <= 2'd1;
+                                end
+                                8'h08: begin
+                                    tx_next <= er_byte;
+                                    rd_lo   <= er_pc;
+                                end
+                                8'h09: begin
+                                    rst_sm   <= rx_byte[NUM_SM-1:0];
+                                    rst_cfg  <= rx_byte[NUM_SM-1:0] & {NUM_SM{rx_byte[5]}};
+                                    irq_clr  <= {2{rx_byte[6]}};
+                                    rst_pins <= rx_byte[7];
+                                    rst_q    <= rx_byte[NUM_SM+1:2];
+                                end
                                 default: ;
                             endcase
                         end
                         3'd2: begin
                             b2 <= rx_byte;
-                            if (cmd == 8'h05) tx_next <= rd_lo;
+                            if ((cmd == 8'h05) || (cmd == 8'h08)) tx_next <= rd_lo;
                         end
                         3'd3: begin
                             b3 <= rx_byte;
                             case (cmd)
                                 8'h01: begin
-                                    imem_we   <= 1'b1;
-                                    imem_addr <= b1[4:0];
+                                    imem_we   <= mem_sel;
+                                    imem_addr <= b1[AW-1:0];
                                     imem_data <= {b2, rx_byte};
                                 end
                                 8'h04: begin
@@ -241,12 +308,32 @@ module spi_host #(
                         3'd4: begin
                             if (cmd == 8'h02) begin
                                 cfg_we   <= b1_onehot;
-                                cfg_sel  <= b2[2:0];
+                                cfg_sel  <= b2[3:0];
                                 cfg_data <= {b3, rx_byte};
                             end
                         end
                         default: ;
                     endcase
+
+                    if ((cmd == 8'h0B) && (byte_idx >= 3'd2)) begin
+                        case (rd_step)
+                            2'd1: begin                      // the status byte is out: hi comes next
+                                tx_next <= rd_go ? rd_word[15:8] : 8'd0;
+                                rd_lo   <= rd_go ? rd_word[7:0]  : 8'd0;
+                                rd_step <= 2'd2;
+                            end
+                            2'd2: begin                      // hi is out: the word is taken
+                                tx_next <= rd_lo;
+                                if (rd_go) rxq_pop <= rd_sm_onehot;
+                                rd_step <= 2'd3;
+                            end
+                            default: begin                   // lo is out
+                                tx_next <= status;
+                                rd_go   <= rd_valid;
+                                rd_step <= 2'd1;
+                            end
+                        endcase
+                    end
                 end
             end
         end

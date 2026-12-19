@@ -7,7 +7,10 @@ The basic engine for the Jane Street Protocol Emulator ASIC entry (Tiny Tapeout,
 - `docs/CODE_EXPLAINED.md` explains every file and every block of code.
 - `docs/info.md` is the Tiny Tapeout datasheet page.
 
-Status (17 Dec 2026): Verilator lint is clean. RTL tests pass 11/11 (17 Dec: MISO hold-time fix in spi_host.v,
-found on the FPGA). The harden below is from 16 Dec, BEFORE that fix: re-run it. First local harden (8x4, 50 MHz) was clean:
-14,337 standard cells, 17.9 % utilisation, setup slack +4.30 ns, hold slack +0.11 ns, 0 DRC / LVS / antenna.
-Gate-level tests pass 10/10. See `docs/flow_runs.md`. The GitHub Actions precheck has not run yet.
+Status (20 Dec 2026): **version 2** (two state machines, 64 private instructions each, 48 MHz, line unit with clock recovery,
+NRZI, bit stuffing and CRC). Verilator lint is clean and the RTL tests pass 34/34. Version 2 has not been hardened and has not
+run on the FPGA yet.
+
+Version 1 (git tag `v1`): first local harden on 16 Dec (8x4, 50 MHz) was clean: 14,337 standard cells, 17.9 % utilisation,
+setup slack +4.30 ns, hold slack +0.11 ns, 0 DRC / LVS / antenna, gate-level tests 10/10. See `docs/flow_runs.md`.
+The GitHub Actions precheck has not run yet.

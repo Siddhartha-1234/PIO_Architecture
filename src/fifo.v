@@ -6,6 +6,7 @@ module fifo #(
 ) (
     input  wire         clk,
     input  wire         rst_n,
+    input  wire         clr,        // 1 = forget everything in the queue
     input  wire         push,
     input  wire [W-1:0] din,
     input  wire         pop,
@@ -28,6 +29,9 @@ module fifo #(
             for (i = 0; i < D; i = i + 1) begin
                 mem[i] <= {W{1'b0}};
             end
+        end else if (clr) begin
+            wp <= {(DEPTH_LOG2+1){1'b0}};
+            rp <= {(DEPTH_LOG2+1){1'b0}};
         end else begin
             if (push && !full) begin
                 mem[wp[DEPTH_LOG2-1:0]] <= din;

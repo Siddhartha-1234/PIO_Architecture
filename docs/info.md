@@ -5,17 +5,18 @@ sections.
 
 ## How it works
 
-A small programmable I/O engine, in the style of the RP2040 PIO.
+A small programmable I/O engine, in the style of the RP2040 PIO. A new program gives a new protocol. The silicon does not
+change.
 
-- A 32 x 16-bit program memory, shared by two state machines.
-- Each state machine runs one instruction per tick: JMP, WAIT, IN, OUT, PUSH, PULL, MOV, IRQ, SET.
-  Each instruction can add a delay of 0 to 31 ticks.
-- Each state machine has a clock divider, registers X, Y, OSR and ISR, and a 4-word transmit queue and
-  receive queue.
+- Two state machines (SM0, SM1), each with its own 64 x 16-bit program memory, clock divider, registers X, Y, OSR and ISR,
+  and an 8-word transmit queue and receive queue.
+- One instruction per tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET, each with a delay of 0 to 31 ticks.
+- A line unit in each state machine: a bit timer that follows the sender's clock, NRZI, bit stuffing (USB and CAN rules) and
+  a CRC of 1 to 16 bits. Every number in it is a setting. The unit knows no protocol.
+- Waits with a time limit, error codes, an error address, and a wait for a change on any of 13 input pins.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
-The host (for example an RP2350) loads the program and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`.
-A new program gives a new protocol. The silicon does not change.
+The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 48 MHz.
 
 ## How to test
 
@@ -23,20 +24,40 @@ SPI commands (first byte after CS_n falls):
 
 | Bytes | Effect |
 |---|---|
-| `01 addr hi lo` | Write instruction `hi lo` to address `addr` |
-| `02 sm sel hi lo` | Write setting `sel` of state machine `sm` (0 divider, 1 pin bases, 2 exec control, 3 wrap, 4 PC) |
+| `01 addr hi lo` | Write instruction `hi lo`. Address bits 5:0 = word, bits 7:6 = 00 both state machines, 01 SM0, 10 SM1 |
+| `02 sm sel hi lo` | Write setting `sel` of state machine `sm` (table below) |
 | `03 mask` | Run (1) or stop (0) each state machine |
 | `04 sm hi lo` | Push a word into the transmit queue of `sm` |
 | `05 sm 00 00` | Read a word from the receive queue of `sm` (answer on the last two bytes) |
-| `06 00` | Read the status byte (answer on the second byte) |
+| `06 00` | Status: SM0 TX full, SM0 RX has data, SM1 TX full, SM1 RX has data, IRQ 0, IRQ 1, SM0 error, SM1 error (bits 0-7) |
 | `07 mask` | Clear IRQ flags |
+| `08 sm 00 00` | Error report: {stopped, error, 0, code[4:0]}, then the program address |
+| `09 mask` | Reset: bits 0-1 = state machines, 2-3 = only their queues, 5 = also their settings, 6 = IRQ flags, 7 = release all pins |
+| `0A 00` | Version (20 hex) |
+| `0B sm 00 ...` | Fast read: status, hi, lo, status, hi, lo, ... for as long as CS_n stays low |
 
-Example: UART transmit on `uo[0]` at 115,741 baud (50 MHz clock):
+Settings:
+
+| No. | Content |
+|---|---|
+| 0 | Clock divider |
+| 1 | Pin bases: OUT (4:0), SET (9:5), IN (14:10) |
+| 2 | SET pin count (2:0), JMP pin (7:3), OUT shifts right (8), IN shifts right (9), MOV pin count (14:10) |
+| 3, 4 | Wrap: bottom (13:8), top (5:0). Start address |
+| 5 | Long jumps (0), JMP PIN on low (1), autopush (2), errors jump to the error address (3), autopush bits (8:4), JMP PIN tests "end of line" (9), CRC follows IN/OUT PINS,1 (10) |
+| 6, 7, 8 | Error address. Time limit in ticks. Watched pins |
+| 9, 10 | Bit timer: clocks per bit, sample point |
+| 11 | Line: pin (4:0), resync (5), only on falling edges (6), NRZI (7), stuffing (9:8: 1 USB, 2 CAN), differential pair (10) |
+| 12, 13, 14 | CRC polynomial, start value, residue, aligned to bit 15 |
+
+The instruction encoder `test/pio_asm.py` lists every instruction.
+
+Example: UART transmit on `uo[0]` at 115,385 baud (48 MHz clock):
 
 1. Load `E001 80A0 E027 E700 6001 0644 E701` at addresses 0-6 (`01 00 E0 01`, `01 01 80 A0`, ...).
-2. `02 00 00 00 36` (divider 54), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
+2. `02 00 00 00 34` (divider 52), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
 3. `03 01` (run SM0), then `04 00 00 41`. The chip sends "A".
 
 ## External hardware
 
-An SPI host (RP2350 or any microcontroller). Keep SCK at or below clk/8.
+An SPI host (RP2350 or any microcontroller). Keep SCK at or below clk/8 (6 MHz).

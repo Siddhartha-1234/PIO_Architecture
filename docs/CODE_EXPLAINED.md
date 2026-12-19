@@ -1,5 +1,10 @@
 # The PIO-Style Engine: Every File and Every Block Explained
 
+> **This document describes engine v1** (git tag `v1`, 50 MHz, 32 shared instructions). Version 2 keeps all of it and adds
+> private 64-word programs, 8-word queues, time limits, errors, reset, pin-change waits, the fast read command and the line unit
+> (`pio_line.v`: bit timer, NRZI, stuffing, CRC). For v2 read `info.md` and the comments at the top of `pio_sm.v`,
+> `pio_line.v` and `spi_host.v`.
+
 This explains the code in `~/asic/PIO_architecture`, file by file and block by block.
 Read `ENGINE_EXPLAINED.md` (on the Desktop) first if the words "OSR", "tick" or "wrap" are new.
 This file shows how those ideas became Verilog.

@@ -30,15 +30,16 @@ module tt_um_SiddMadeUp_pio (
 );
 
     localparam NUM_SM = 2;
+    localparam AW     = 6;      // 64 instructions per state machine
 
     // ------------------------------------------------------------------
     // Wires between the blocks
     // ------------------------------------------------------------------
-    wire              imem_we;
-    wire [4:0]        imem_addr;
+    wire [NUM_SM-1:0] imem_we;
+    wire [AW-1:0]     imem_addr;
     wire [15:0]       imem_data;
     wire [NUM_SM-1:0] cfg_we;
-    wire [2:0]        cfg_sel;
+    wire [3:0]        cfg_sel;
     wire [15:0]       cfg_data;
     wire [7:0]        run_mask;
     wire [NUM_SM-1:0] host_txq_push;
@@ -46,7 +47,7 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM-1:0] host_rxq_pop;
     wire [1:0]        host_irq_clr;
 
-    wire [NUM_SM*5-1:0]  sm_pc;
+    wire [NUM_SM*AW-1:0] sm_pc;
     wire [NUM_SM*16-1:0] sm_instr;
     wire [NUM_SM*32-1:0] sm_pin_mask, sm_pin_val, sm_dir_mask, sm_dir_val;
     wire [31:0]          pins_in;
@@ -59,6 +60,13 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM*2-1:0]  sm_irq_set, sm_irq_clr;
     reg  [1:0]           irq_flags;
 
+    wire [NUM_SM-1:0]    rst_sm, rst_cfg, rst_q;
+    wire                 rst_pins;
+    wire [NUM_SM-1:0]    sm_halted;
+    wire [NUM_SM*5-1:0]  sm_err;
+    wire [NUM_SM*8-1:0]  err_byte;
+    wire [12:0]          pins_chg;
+
     wire miso;
     wire [6:0] uo_pins;
 
@@ -67,15 +75,16 @@ module tt_um_SiddMadeUp_pio (
     //   bit 0 SM0 TX queue full    bit 1 SM0 has received data
     //   bit 2 SM1 TX queue full    bit 3 SM1 has received data
     //   bit 4 IRQ flag 0           bit 5 IRQ flag 1
+    //   bit 6 SM0 stopped or error bit 7 SM1 stopped or error (details: command 08)
     // ------------------------------------------------------------------
-    wire [7:0] status = {2'b00, irq_flags,
+    wire [7:0] status = {|err_byte[15:14], |err_byte[7:6], irq_flags,
                          ~rxq_empty[1], txq_full[1],
                          ~rxq_empty[0], txq_full[0]};
 
     // ------------------------------------------------------------------
     // SPI host interface
     // ------------------------------------------------------------------
-    spi_host #(.NUM_SM(NUM_SM)) u_host (
+    spi_host #(.NUM_SM(NUM_SM), .AW(AW)) u_host (
         .clk       (clk),
         .rst_n     (rst_n),
         .cs_n      (ui_in[0]),
@@ -86,6 +95,12 @@ module tt_um_SiddMadeUp_pio (
         .rxq_data  (rxq_dout),
         .rxq_empty (rxq_empty),
         .rxq_pop   (host_rxq_pop),
+        .err_byte  (err_byte),
+        .sm_pc     (sm_pc),
+        .rst_sm    (rst_sm),
+        .rst_cfg   (rst_cfg),
+        .rst_q     (rst_q),
+        .rst_pins  (rst_pins),
         .imem_we   (imem_we),
         .imem_addr (imem_addr),
         .imem_data (imem_data),
@@ -99,9 +114,9 @@ module tt_um_SiddMadeUp_pio (
     );
 
     // ------------------------------------------------------------------
-    // Shared program memory
+    // Program memory: 64 words for each state machine
     // ------------------------------------------------------------------
-    prog_mem #(.NUM_SM(NUM_SM)) u_mem (
+    prog_mem #(.NUM_SM(NUM_SM), .AW(AW)) u_mem (
         .clk   (clk),
         .rst_n (rst_n),
         .we    (imem_we),
@@ -118,9 +133,12 @@ module tt_um_SiddMadeUp_pio (
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_sm
 
-            fifo #(.W(16), .DEPTH_LOG2(2)) u_txq (
+            assign err_byte[s*8 +: 8] = {sm_halted[s], |sm_err[s*5 +: 5], 1'b0, sm_err[s*5 +: 5]};
+
+            fifo #(.W(16), .DEPTH_LOG2(3)) u_txq (
                 .clk   (clk),
                 .rst_n (rst_n),
+                .clr   (rst_sm[s] | rst_q[s]),
                 .push  (host_txq_push[s]),
                 .din   (host_txq_data),
                 .pop   (txq_pop[s]),
@@ -129,9 +147,10 @@ module tt_um_SiddMadeUp_pio (
                 .full  (txq_full[s])
             );
 
-            fifo #(.W(16), .DEPTH_LOG2(2)) u_rxq (
+            fifo #(.W(16), .DEPTH_LOG2(3)) u_rxq (
                 .clk   (clk),
                 .rst_n (rst_n),
+                .clr   (rst_sm[s] | rst_q[s]),
                 .push  (rxq_push[s]),
                 .din   (rxq_din[s*16 +: 16]),
                 .pop   (host_rxq_pop[s]),
@@ -144,15 +163,21 @@ module tt_um_SiddMadeUp_pio (
                 .clk       (clk),
                 .rst_n     (rst_n),
                 .en        (run_mask[s]),
-                .pc_o      (sm_pc[s*5 +: 5]),
+                .rst_sm    (rst_sm[s]),
+                .rst_cfg   (rst_cfg[s]),
+                .halted    (sm_halted[s]),
+                .err_code  (sm_err[s*5 +: 5]),
+                .pc_o      (sm_pc[s*AW +: AW]),
                 .instr     (sm_instr[s*16 +: 16]),
                 .pins_in   (pins_in),
+                .pins_chg  (pins_chg),
                 .pin_mask  (sm_pin_mask[s*32 +: 32]),
                 .pin_val   (sm_pin_val[s*32 +: 32]),
                 .dir_mask  (sm_dir_mask[s*32 +: 32]),
                 .dir_val   (sm_dir_val[s*32 +: 32]),
                 .txq_data  (txq_dout[s*16 +: 16]),
                 .txq_empty (txq_empty[s]),
+                .txq_full  (txq_full[s]),
                 .txq_pop   (txq_pop[s]),
                 .rxq_data  (rxq_din[s*16 +: 16]),
                 .rxq_full  (rxq_full[s]),
@@ -193,11 +218,13 @@ module tt_um_SiddMadeUp_pio (
     pio_pins #(.NUM_SM(NUM_SM)) u_pins (
         .clk      (clk),
         .rst_n    (rst_n),
+        .clr      (rst_pins),
         .pin_mask (sm_pin_mask),
         .pin_val  (sm_pin_val),
         .dir_mask (sm_dir_mask),
         .dir_val  (sm_dir_val),
         .pins_in  (pins_in),
+        .pins_chg (pins_chg),
         .ui_hi    (ui_in[7:3]),
         .uio_in   (uio_in),
         .uo_pins  (uo_pins),

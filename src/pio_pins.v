@@ -22,6 +22,7 @@ module pio_pins #(
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
+    input  wire                 clr,       // 1 = all outputs low, all pins 0-7 released
 
     // Write requests from the state machines (32 virtual pins each)
     input  wire [NUM_SM*32-1:0] pin_mask,
@@ -31,6 +32,7 @@ module pio_pins #(
 
     // Pin values for the state machines to read
     output wire [31:0]          pins_in,
+    output wire [12:0]          pins_chg,  // inputs that changed in this cycle: [7:0] pins 0-7, [12:8] pins 15-19
 
     // Tiny Tapeout pins
     input  wire [4:0]           ui_hi,     // ui[7:3]
@@ -56,7 +58,7 @@ module pio_pins #(
     end
 
     // Input synchroniser: uio[7:0] and ui[7:3]
-    reg [12:0] sync1, sync2;
+    reg [12:0] sync1, sync2, sync3;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -64,17 +66,21 @@ module pio_pins #(
             pin_dir <= 20'd0;
             sync1   <= 13'd0;
             sync2   <= 13'd0;
+            sync3   <= 13'd0;
         end else begin
-            pin_out <= nx_out[19:0];
-            pin_dir <= nx_dir[19:0];
+            pin_out <= clr ? 20'd0 : nx_out[19:0];
+            pin_dir <= clr ? 20'd0 : nx_dir[19:0];
             sync1   <= {ui_hi, uio_in};
             sync2   <= sync1;
+            sync3   <= sync2;
         end
     end
 
     // What the state machines read:
     //   0..7 = uio pads, 8..14 = our own uo outputs, 15..19 = ui[3..7], 20..31 = 0
     assign pins_in = {12'd0, sync2[12:8], pin_out[14:8], sync2[7:0]};
+
+    assign pins_chg = sync2 ^ sync3;
 
     assign uo_pins = pin_out[14:8];
     assign uio_out = pin_out[7:0];
