@@ -76,7 +76,7 @@ async def test_fast_write_queue(dut):
 
 @cocotb.test()
 async def test_fast_load_and_read_back(dut):
-    """Commands 0D and 0E: all 64 words of both memories, address wrap, broadcast, and reading while a program runs."""
+    """Commands 0D and 0E: all 64 words of both memories, address wrap and broadcast. Reading needs a stopped state machine."""
     host = FastHost(dut)
     await host.reset()
     r = random.Random(2)
@@ -90,7 +90,7 @@ async def test_fast_load_and_read_back(dut):
     await host.write_instr(0x40 | 22, 0x5555)                # the old command, one memory
     assert await host.read_words(0x0E, 0x40 | 19, 5) == [a[19], 0x1234, 0xABCD, 0x5555, a[23]]
     assert await host.read_words(0x0E, 0x80 | 19, 5) == [b[19], 0x1234, 0xABCD, b[22], b[23]]
-    # SM0 runs a counter on pin 8 while the host reads its memory: both must be undisturbed
+    # SM0 runs a program on pin 8. The host reads SM1's memory, and tries to read SM0's: that gives 0. SM0 is undisturbed
     prog = [set_("pins", 1), set_("pins", 0), jmp(0)]
     await host.load_fast(0x40, prog)
     await host.setting(0, SET_PINS, pin_bases(set_base=8))
@@ -103,11 +103,48 @@ async def test_fast_load_and_read_back(dut):
             await FallingEdge(dut.clk)
             seen.append(uo_bit(dut, 0))
     task = cocotb.start_soon(look())
-    assert await host.read_words(0x0E, 0x40, 6) == prog + a[3:6]
+    assert await host.read_words(0x0E, 0x80 | 19, 5) == [b[19], 0x1234, 0xABCD, b[22], b[23]]
+    assert await host.read_words(0x0E, 0x40, 6) == [0] * 6
+    assert await host.read_words(0x0E, 0x00, 2) == [0] * 2
     done[0] = True
     await task
     ones = [i for i, v in enumerate(seen) if v]
     assert {y - x for x, y in zip(ones, ones[1:])} == {3}, "reading the memory must not disturb the program"
+    await host.run(2)                                        # now SM0 is stopped and SM1 runs
+    assert await host.read_words(0x0E, 0x40, 6) == prog + a[3:6]
+    assert await host.read_words(0x0E, 0x80, 2) == [0, 0]
+
+
+@cocotb.test()
+async def test_read_back_in_a_pause(dut):
+    """Stop a program at any point, read all of its memory, let it run on: nothing is lost, repeated or changed."""
+    host = FastHost(dut)
+    await host.reset()
+    r = random.Random(3)
+    # sends 1, 2, 3, ... and uses a constant, a delay and the queue on the way
+    prog = [set_("x", 0), *ldi("y", 0xFFFF), mov("x", "x", "~"), jmp(5, "x--"), mov("x", "x", "~"),
+            mov("isr", "x"), push(), set_("pins", 1, d=2), set_("pins", 0), jmp(3)]
+    words = prog + [r.randrange(0x10000) for _ in range(64 - len(prog))]
+    await host.load_fast(0x00, words)
+    for sm in (0, 1):
+        await host.setting(sm, SET_PINS, pin_bases(set_base=8 + sm))
+        await host.setting(sm, SET_CLKDIV, 1 + 2 * sm)
+    got = [[], []]
+    for k in range(24):
+        await host.run(3)
+        await host.cycles(r.randrange(1, 60))
+        sm = k % 2
+        await host.run(2 - sm)                               # stop this one, the other one runs on
+        regs = await host.read_words(0x0F, sm, 8)
+        n = r.choice((1, 2, 64))
+        start = r.randrange(64)
+        want = [words[(start + i) % 64] for i in range(n)]
+        assert await host.read_words(0x0E, (sm + 1) << 6 | start, n) == want
+        assert await host.read_words(0x0F, sm, 8) == regs, "reading the program changed a register"
+        for q in (0, 1):
+            got[q] += await host.read_fast(q)
+    for q in (0, 1):
+        assert len(got[q]) > 50 and got[q] == list(range(1, len(got[q]) + 1)), f"SM{q}: {got[q][:20]}"
 
 
 @cocotb.test()

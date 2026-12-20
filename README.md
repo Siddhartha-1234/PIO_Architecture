@@ -7,9 +7,11 @@ The basic engine for the Jane Street Protocol Emulator ASIC entry (Tiny Tapeout,
 - `docs/CODE_EXPLAINED.md` explains every file and every block of code.
 - `docs/info.md` is the Tiny Tapeout datasheet page.
 
-Status (20 Dec 2026): **version 2.1** (RTL and simulation only, no layout and no FPGA run yet): fast writes, read-back of programs
+Status (20 Dec 2026): **version 2.1** (simulation and a clean local layout, see docs/flow_runs.md; no FPGA run yet): fast writes, read-back of programs
 and registers, reset synchroniser, side-set, autopull, and a bus check for CAN. Everything new is off after a reset.
-The RTL tests pass 48/48, including `test_random.py`: random programs compared with a Python model in every clock.
+The RTL tests pass 49/49, including `test_random.py`: random programs compared with a Python model in every clock.
+Local harden of 2.1 on 20 Dec (8x4, 48 MHz): 29,298 standard cells, 40.3 % utilisation, setup slack +6.65 ns (slow corner),
+hold slack +0.10 ns, 0 DRC / LVS / antenna / slew / capacitance violations, gate-level tests 48/48.
 
 Version 2.0, commit `29221e5` (two state machines, 64 private instructions each, 48 MHz, line unit with clock recovery,
 NRZI, bit stuffing and CRC). Verilator lint is clean and the RTL tests pass 35/35. Local harden on 20 Dec (8x4, 48 MHz):

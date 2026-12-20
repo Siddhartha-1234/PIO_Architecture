@@ -38,7 +38,7 @@ SPI commands (first byte after CS_n falls):
 | `0B sm 00 ...` | Fast read: status, hi, lo, status, hi, lo, ... for as long as CS_n stays low |
 | `0C sm hi lo hi lo ...` | Fast write to the transmit queue. Every answer byte = free places. A word was taken if the answer on its `lo` byte is not 0. After the first refused word, send the rest again in a new transaction |
 | `0D addr hi lo hi lo ...` | Fast write of program memory, address as in `01`, counts up |
-| `0E addr 00 00 ...` | Read program memory, address as in `01` (00 = SM0), counts up |
+| `0E addr 00 00 ...` | Read program memory, address as in `01` (00 = SM0), counts up. Stop that state machine first: while it runs, every answer is 00 |
 | `0F sm 00 00 ...` | Read registers: {stopped, waiting, constant next, running, 0, error[4:0], address[5:0]}, X, Y, ISR, OSR, {ISR bits, OSR bits}, {TX words, RX words}, CRC, pins 15-0, pins 19-16 |
 
 Settings:

@@ -38,7 +38,8 @@
 //                        order is kept: go on with that word in a new transaction
 //   0D addr {hi lo}      fast write of program memory: addr as in command 01, then one word after the other
 //   0E addr {xx xx}      read program memory: addr as in command 01 (00 and 01 = state machine 0). The chip
-//                        answers hi, lo, then the next word, ... also while the state machines run
+//                        answers hi, lo, then the next word, ... Only while that state machine is stopped
+//                        (command 03): if it runs, every answer is 00 and it is not disturbed
 //   0F sm {xx xx}        read registers of sm, hi then lo. Each word is consistent; stop the state machine
 //                        first if the words must belong together. Order:
 //                        {stopped, waiting, constant next, running, 0, error code[4:0], address[5:0]}, X, Y, ISR, OSR,
@@ -74,7 +75,7 @@ module spi_host #(
 
     // Queue levels, program memory and registers to read (commands 0C, 0E, 0F)
     input  wire [NUM_SM*4-1:0]  txq_level,
-    output wire [NUM_SM-1:0]    rb_mem_sel,
+    output reg  [NUM_SM-1:0]    rb_mem_sel,     // one clock: this memory reads at rb_addr, its machine is stopped
     output wire [AW-1:0]        rb_addr,
     input  wire [15:0]          rb_mem_word,
     output wire [NUM_SM-1:0]    rb_sm_sel,
@@ -216,9 +217,15 @@ module spi_host #(
 
     assign rb_addr    = wr_addr;
     assign rb_sm_sel  = b1_onehot;
+
+    // Command 0E borrows the read port of the program memory in the clock of rb_go. Never from a machine that
+    // runs. The run mask cannot change in between: only another transaction (command 03) writes it
+    wire [1:0]        rb_which = (byte_idx == 3'd1) ? rx_byte[7:6] : b1[7:6];
+    wire [NUM_SM-1:0] rb_take;
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_rb
-            assign rb_mem_sel[s] = (b1[7:6] == s + 1) || ((s == 0) && (b1[7:6] == 2'd0));
+            assign rb_take[s] = (cmd == 8'h0E) && !run_mask[s] &&
+                                ((rb_which == s + 1) || ((s == 0) && (rb_which == 2'd0)));
         end
     endgenerate
 
@@ -230,6 +237,7 @@ module spi_host #(
             wr_ok     <= 1'b0;
             wr_stop   <= 1'b0;
             rb_go     <= 1'b0;
+            rb_mem_sel <= {NUM_SM{1'b0}};
             wr_addr   <= {AW{1'b0}};
             bit_cnt   <= 3'd0;
             shift_in  <= 7'd0;
@@ -269,6 +277,7 @@ module spi_host #(
             rst_q    <= {NUM_SM{1'b0}};
             rst_pins <= 1'b0;
             rb_go    <= 1'b0;
+            rb_mem_sel <= {NUM_SM{1'b0}};
 
             // Commands 0E, 0F: the address was set one clock ago, the word is ready. Well before the next
             // falling edge of SCK
@@ -323,6 +332,7 @@ module spi_host #(
                             wr_lo   <= 1'b0;
                             wr_addr <= (cmd == 8'h0F) ? {AW{1'b0}} : rx_byte[AW-1:0];
                             rb_go   <= is_rb;
+                            rb_mem_sel <= rb_take;
                             if (cmd == 8'h0C) tx_next <= {4'd0, tx_free};
                             case (cmd)
                                 8'h03: run_mask <= rx_byte;
@@ -402,7 +412,10 @@ module spi_host #(
                     if (is_rb && (byte_idx >= 3'd2)) begin
                         wr_lo <= ~wr_lo;
                         if (!wr_lo) tx_next <= rd_lo;        // hi is out
-                        else        rb_go   <= 1'b1;         // lo is out: fetch the next word
+                        else begin                           // lo is out: fetch the next word
+                            rb_go      <= 1'b1;
+                            rb_mem_sel <= rb_take;
+                        end
                     end
 
                     if ((cmd == 8'h0B) && (byte_idx >= 3'd2)) begin

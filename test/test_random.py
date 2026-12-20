@@ -119,6 +119,7 @@ def setting(r, sel, hot=0):
 async def test_random_programs(dut):
     """Every register of both state machines, every pin, every clock."""
     r = random.Random(SEED)
+    r2 = random.Random(SEED + 1)                             # its own, so that old seeds still give the same programs
     cocotb.start_soon(Clock(dut.clk, 20834, unit="ps").start())
     dut.ena.value = 1
     dut.ui_in.value = 1
@@ -133,6 +134,7 @@ async def test_random_programs(dut):
     u = dut.user_project.u_host
     inputs, todo, clock, ran, seen, errors = 0, [], 0, [0, 0], set(), set()
     busy, quiet, moved = 0, 0.1, [0, 0]
+    borrowed = 0
     while clock < CLOCKS:
         # ------------------------------------------------ what the host does in this clock
         if not todo and clock >= busy:                       # a new program
@@ -184,6 +186,11 @@ async def test_random_programs(dut):
             if host.get(name):
                 getattr(u, reg).value = int(host[name])
         chip.run = host.get("run", chip.run)
+        # command 0E: the host borrows the read port of a stopped state machine. The model knows nothing about it
+        which = r2.choice((0, 1, 2)) & ~chip.run
+        if which:
+            u.rb_mem_sel.value, u.wr_addr.value = which, r2.randrange(64)
+            borrowed += 1
         # ------------------------------------------------ the pins
         if r.random() < quiet:
             inputs ^= r.choice((1 << r.randrange(13), 1 << r.randrange(13), r.randrange(1 << 13)))
@@ -216,5 +223,6 @@ async def test_random_programs(dut):
         assert got == want, (f"seed {SEED}, clock {clock}: IRQ flags, uo, uio, uio_oe = RTL {got}, model {want};"
                              f" SM0 {before[0][1]:04x}, SM1 {before[1][1]:04x}")
     dut._log.info(f"seed {SEED}: {clock} clocks equal, {ran[0]} + {ran[1]} instructions, {len(seen)} of 64 kinds,"
-                  f" errors {sorted(errors)}")
+                  f" errors {sorted(errors)}, {borrowed} read-backs")
+    assert borrowed > 100
     assert min(ran) > clock // 50, f"too little ran: {ran}"

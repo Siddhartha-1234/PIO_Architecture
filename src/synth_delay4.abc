@@ -1,0 +1,40 @@
+# Synthesis script of LibreLane's strategy DELAY 4 (3.1.0.dev4) with one change: "buffer -N 10" instead of
+# "buffer -c -N 10". With -c, small changes of the Verilog decided whether every program memory bit got
+# a buffer that nobody needs (8,300 buffers instead of 1,640, longer wires, slow signals after routing).
+&get -n
+&st
+&dch
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&st
+&syn2
+&if -g -K 6
+&synch2
+&nf
+&put
+buffer -N 10
+topo
+stime -c
+upsize -c
+dnsize -c
+stime -p
+print_stats -m

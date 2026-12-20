@@ -8,8 +8,9 @@
 // memories take the word, so one SPI command can load one or several of them.
 // One read port per memory for its state machine. Reads are combinational: the
 // instruction at address raddr appears on rdata in the same clock cycle.
-// One more read port, shared, lets the host read the programs back at any time.
-// It is separate on purpose: the path through raddr is the slowest one on the chip.
+// The host reads a program back through the same port (h_sel), which it borrows for one clock per word.
+// spi_host does that only while the state machine is stopped. A second read port for the host cost
+// 16 % more synthesis area on the chip and brought slow signals in the layout.
 //
 // This is a flop array. A real SRAM macro would have one clock cycle of read
 // latency, so swapping it in later changes the state machine timing.
@@ -32,17 +33,16 @@ module prog_mem #(
     input  wire [NUM_SM*AW-1:0] raddr,
     output wire [NUM_SM*16-1:0] rdata,
 
-    // Read port of the host
-    input  wire [NUM_SM-1:0]    h_sel,     // one-hot: which memory
+    // Read by the host
+    input  wire [NUM_SM-1:0]    h_sel,     // 1 = h_addr instead of raddr. At most one bit, only if that machine is stopped
     input  wire [AW-1:0]        h_addr,
     output reg  [15:0]          h_data
 );
 
-    wire [NUM_SM*16-1:0] h_word;
-    integer              h;
+    integer h;
     always @(*) begin
         h_data = 16'd0;
-        for (h = 0; h < NUM_SM; h = h + 1) h_data = h_data | (h_word[h*16 +: 16] & {16{h_sel[h]}});
+        for (h = 0; h < NUM_SM; h = h + 1) h_data = h_data | (rdata[h*16 +: 16] & {16{h_sel[h]}});
     end
 
     genvar s;
@@ -59,8 +59,8 @@ module prog_mem #(
                 end
             end
 
-            assign rdata[s*16 +: 16] = mem[raddr[s*AW +: AW]];
-            assign h_word[s*16 +: 16] = mem[h_addr];
+            wire [AW-1:0] ra = h_sel[s] ? h_addr : raddr[s*AW +: AW];
+            assign rdata[s*16 +: 16] = mem[ra];
         end
     endgenerate
 

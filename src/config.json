@@ -23,9 +23,20 @@
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
-  "//": "DESIGN_REPAIR_MAX_SLEW_PCT - Margin for slow signals (default 20). The repair step runs before routing and",
-  "//": "estimated only about half of the real wire load on 1 mm wires, so three nets broke the slew limit after routing.",
-  "DESIGN_REPAIR_MAX_SLEW_PCT": 60,
+  "//": "DESIGN_REPAIR_MAX_SLEW_PCT - Margin for slow signals (default 20). The repair steps run before routing and",
+  "//": "estimate the wires much shorter than they are, so some nets broke the slew limit after routing.",
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 75,
+
+  "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout lost 8.5 ns at the slow",
+  "//": "corner between this repair step and the routed chip and failed. Do not go above about 10.5: the step then never ends.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 10.5,
+
+  "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
+  "PL_TIMING_DRIVEN": 1,
+
+  "//": "SYNTH_ABC_STRATEGY_SCRIPT - The standard DELAY 4 recipe without the step that put a useless buffer on every",
+  "//": "program memory bit. The reason is in the file.",
+  "SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_delay4.abc",
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
