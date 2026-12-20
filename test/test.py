@@ -653,7 +653,7 @@ async def test_timeout_stops_and_reports(dut):
     """A timed WAIT or PULL gives up after exactly TLIMIT ticks. Without a handler the SM stops with code 1."""
     host = Host(dut)
     await host.reset()
-    assert (await host.xfer([0x0A, 0]))[1] == 0x20, "design version"
+    assert (await host.xfer([0x0A, 0]))[1] == 0x21, "design version"
     for name, instr in (("WAIT PIN", wait(1, "pin", 0, timed=True)), ("PULL", pull(timed=True)),
                         ("WAIT IRQ", wait(1, "irq", 1, timed=True)), ("WAIT CHANGE", wait_change(timed=True))):
         await host.run(0)

@@ -34,4 +34,77 @@ module tb ();
       .rst_n  (rst_n)     // not reset
   );
 
+`ifndef GL_TEST
+  // For test_random.py: the registers of each state machine in one word, so Python reads them at once.
+  // The fields are listed in test_random.py, highest bits first.
+  wire [3:0] txq_level0 = user_project.g_sm[0].u_txq.wp - user_project.g_sm[0].u_txq.rp;
+  wire [3:0] rxq_level0 = user_project.g_sm[0].u_rxq.wp - user_project.g_sm[0].u_rxq.rp;
+  wire [194:0] probe_sm0 = {
+      user_project.g_sm[0].u_sm.pc,
+      user_project.g_sm[0].u_sm.x,
+      user_project.g_sm[0].u_sm.y,
+      user_project.g_sm[0].u_sm.osr,
+      user_project.g_sm[0].u_sm.isr,
+      user_project.g_sm[0].u_sm.osr_cnt,
+      user_project.g_sm[0].u_sm.isr_cnt,
+      user_project.g_sm[0].u_sm.delay_cnt,
+      user_project.g_sm[0].u_sm.div_cnt,
+      user_project.g_sm[0].u_sm.irq_waiting,
+      user_project.g_sm[0].u_sm.to_cnt,
+      user_project.g_sm[0].u_sm.pend,
+      user_project.g_sm[0].u_sm.ln_cnt,
+      user_project.g_sm[0].u_sm.ln_loaded,
+      user_project.g_sm[0].u_sm.imm,
+      user_project.g_sm[0].u_sm.halted,
+      user_project.g_sm[0].u_sm.err_code,
+      txq_level0,
+      rxq_level0,
+      user_project.g_sm[0].u_sm.u_line.cnt,
+      user_project.g_sm[0].u_sm.u_line.tx_mode,
+      user_project.g_sm[0].u_sm.u_line.last,
+      user_project.g_sm[0].u_sm.u_line.run,
+      user_project.g_sm[0].u_sm.u_line.full,
+      user_project.g_sm[0].u_sm.u_line.ev,
+      user_project.g_sm[0].u_sm.u_line.rx_bit,
+      user_project.g_sm[0].u_sm.u_line.line_end,
+      user_project.g_sm[0].u_sm.u_line.stuff_err,
+      user_project.g_sm[0].u_sm.u_line.lost_err,
+      user_project.g_sm[0].u_sm.u_line.crc};
+  wire [3:0] txq_level1 = user_project.g_sm[1].u_txq.wp - user_project.g_sm[1].u_txq.rp;
+  wire [3:0] rxq_level1 = user_project.g_sm[1].u_rxq.wp - user_project.g_sm[1].u_rxq.rp;
+  wire [194:0] probe_sm1 = {
+      user_project.g_sm[1].u_sm.pc,
+      user_project.g_sm[1].u_sm.x,
+      user_project.g_sm[1].u_sm.y,
+      user_project.g_sm[1].u_sm.osr,
+      user_project.g_sm[1].u_sm.isr,
+      user_project.g_sm[1].u_sm.osr_cnt,
+      user_project.g_sm[1].u_sm.isr_cnt,
+      user_project.g_sm[1].u_sm.delay_cnt,
+      user_project.g_sm[1].u_sm.div_cnt,
+      user_project.g_sm[1].u_sm.irq_waiting,
+      user_project.g_sm[1].u_sm.to_cnt,
+      user_project.g_sm[1].u_sm.pend,
+      user_project.g_sm[1].u_sm.ln_cnt,
+      user_project.g_sm[1].u_sm.ln_loaded,
+      user_project.g_sm[1].u_sm.imm,
+      user_project.g_sm[1].u_sm.halted,
+      user_project.g_sm[1].u_sm.err_code,
+      txq_level1,
+      rxq_level1,
+      user_project.g_sm[1].u_sm.u_line.cnt,
+      user_project.g_sm[1].u_sm.u_line.tx_mode,
+      user_project.g_sm[1].u_sm.u_line.last,
+      user_project.g_sm[1].u_sm.u_line.run,
+      user_project.g_sm[1].u_sm.u_line.full,
+      user_project.g_sm[1].u_sm.u_line.ev,
+      user_project.g_sm[1].u_sm.u_line.rx_bit,
+      user_project.g_sm[1].u_sm.u_line.line_end,
+      user_project.g_sm[1].u_sm.u_line.stuff_err,
+      user_project.g_sm[1].u_sm.u_line.lost_err,
+      user_project.g_sm[1].u_sm.u_line.crc};
+  wire [31:0] probe_rx    = user_project.rxq_dout;
+  wire [1:0]  probe_flags = user_project.irq_flags;
+`endif
+
 endmodule

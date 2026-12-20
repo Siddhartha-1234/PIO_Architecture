@@ -33,6 +33,14 @@
 //   Errors found by the hardware (timeout) jump to the error address (setting 6) when
 //   setting 5 bit 3 is on. Otherwise the state machine stops, like ERROR.
 //
+// New in v2.1 (setting 15, off by default, so older programs run unchanged):
+//   Side-set      every instruction also writes one pin (its level, or its direction) at the moment it starts,
+//                 also when it then has to wait. The value is instruction bit 11, so the delay field keeps
+//                 {bit 12, bits 10:8} = 0..15 ticks, and 0..7 for a JMP in long-jump mode. Side-set wins over an
+//                 instruction and over the line unit that write the same pin in the same clock.
+//   Autopull      an OUT that finds the OSR used up (pull_thr bits shifted out) takes the next word from
+//                 the transmit queue in the same tick, or waits for one. JMP !OSRE then compares with pull_thr.
+//
 // Pins are seen as a 32-bit "virtual pin" vector. Only 0..19 exist on the chip.
 // The pin unit (pio_pins.v) maps them to real TT pins.
 
@@ -77,6 +85,15 @@ module pio_sm (
     output reg  [1:0]  irq_set,
     output reg  [1:0]  irq_clr,
 
+    // Registers for the host to read (command 0F)
+    output wire [15:0] x_o,
+    output wire [15:0] y_o,
+    output wire [15:0] osr_o,
+    output wire [15:0] isr_o,
+    output wire [15:0] crc_o,
+    output wire [15:0] cnt_o,       // {000, bits in ISR, 000, bits shifted out of OSR}
+    output wire [1:0]  busy_o,      // {waiting or in a delay, the next word is the constant of an LDI}
+
     // Configuration write port (from the SPI host interface)
     input  wire        cfg_we,
     input  wire [3:0]  cfg_sel,
@@ -99,6 +116,8 @@ module pio_sm (
     localparam ERR_CRC     = 5'd2;
     localparam ERR_STUFF   = 5'd3;
     localparam ERR_LOST    = 5'd4;
+    localparam ERR_ARB     = 5'd5;     // sent a 1, read a 0: another sender won the bus
+    localparam ERR_BIT     = 5'd6;     // sent a 0, read a 1
 
     // ------------------------------------------------------------------
     // Configuration registers (written by the host with SPI command 0x02)
@@ -124,6 +143,11 @@ module pio_sm (
     reg [5:0]  err_addr;     // setting 6, bits  5:0
     reg [15:0] tlimit;       // setting 7: ticks a timed wait may take (0 = no limit)
     reg [12:0] watch;        // setting 8: watched pins, [7:0] pins 0-7, [12:8] pins 15-19
+    reg [4:0]  side_pin;     // setting 15, bits  4:0
+    reg        side_en;      // setting 15, bit   5    (1 = instruction bit 11 goes to side_pin)
+    reg        side_dir;     // setting 15, bit   6    (1 = it sets the direction of the pin, not its level)
+    reg        autopull;     // setting 15, bit   7    (1 = OUT fetches the next word by itself)
+    reg [4:0]  pull_thr;     // setting 15, bits 12:8  (1..16 bits, 0 = 16)
                              // setting 4: write the PC (forced jump)
 
     // ------------------------------------------------------------------
@@ -144,6 +168,7 @@ module pio_sm (
     reg        imm;          // the word at PC is the constant of an LDI
     reg [1:0]  imm_dst;
     reg [5:0]  start_pc;     // the last address written with setting 4: where a reset restarts
+    reg        waiting;      // the instruction at PC could not finish at the last tick
 
     assign pc_o     = pc;
 
@@ -157,13 +182,34 @@ module pio_sm (
     // Instruction fields
     // ------------------------------------------------------------------
     wire [2:0] op    = instr[15:13];
-    wire [4:0] delay = imm ? 5'd0 : {instr[12] & ~(long_jmp & (instr[15:13] == 3'b000)), instr[11:8]};
+    wire       dly4  = instr[12] & ~(long_jmp & (instr[15:13] == 3'b000));
+    wire [4:0] delay = imm     ? 5'd0 :
+                       side_en ? {1'b0, dly4, instr[10:8]} : {dly4, instr[11:8]};
     wire [2:0] a_hi  = instr[7:5];
     wire [4:0] a_lo  = instr[4:0];
 
     // Bit count for IN and OUT: 0 or more than 16 means 16.
     wire [4:0]  nbits = ((a_lo == 5'd0) || (a_lo > 5'd16)) ? 5'd16 : a_lo;
     wire [15:0] nmask = (nbits == 5'd16) ? 16'hFFFF : ((16'h0001 << nbits) - 16'h0001);
+
+    // Side-set: one pin, with its own small decoder
+    wire        side_on   = exec && side_en && !imm;
+    wire [31:0] side_mask = side_on ? (32'h0000_0001 << side_pin) : 32'd0;
+    wire [31:0] side_val  = {32{instr[11]}};
+
+    // Autopull: the word an OUT takes its bits from. Both choices come straight from registers,
+    // so this adds nothing to the path through the instruction.
+    wire [4:0]  pull_at  = (pull_thr == 5'd0) ? 5'd16 : pull_thr;
+    wire        refill   = autopull && (osr_cnt >= pull_at);
+    wire [15:0] osr_src  = refill ? txq_data : osr;
+    wire [4:0]  osr_used = refill ? 5'd0 : osr_cnt;
+
+    assign x_o    = x;
+    assign y_o    = y;
+    assign osr_o  = osr;
+    assign isr_o  = isr;
+    assign cnt_o  = {3'd0, isr_cnt, 3'd0, osr_cnt};
+    assign busy_o = {(delay_cnt != 5'd0) || waiting, imm};
 
     // ------------------------------------------------------------------
     // Helper functions
@@ -207,11 +253,12 @@ module pio_sm (
     // ------------------------------------------------------------------
     // Bit timer, line coder and CRC (settings 9..14)
     // ------------------------------------------------------------------
-    wire        ln_ev, ln_bit, ln_end, ln_stuff, ln_lost, crc_ok;
-    wire        ln_err  = ln_stuff || ln_lost;
-    wire [4:0]  ln_code = ln_stuff ? ERR_STUFF : ERR_LOST;
+    wire        ln_ev, ln_bit, ln_end, ln_stuff, ln_lost, ln_bus, ln_sent, crc_ok;
+    wire        ln_err  = ln_stuff || ln_lost || ln_bus;
+    wire [4:0]  ln_code = ln_stuff ? ERR_STUFF : ln_lost ? ERR_LOST : ln_sent ? ERR_ARB : ERR_BIT;
     wire [15:0] crc;
     wire [31:0] ln_mask, ln_val;
+    assign crc_o = crc;
     reg         ev_forget;                 // CLEAR EVENTS
     reg         ln_take, go_rx, go_tx, tx_load, crc_start, crc_feed;
     reg         data_bit;                  // the bit moved by IN LINE / OUT LINE
@@ -239,6 +286,8 @@ module pio_sm (
         .line_end  (ln_end),
         .stuff_err (ln_stuff),
         .lost_err  (ln_lost),
+        .bus_err   (ln_bus),
+        .bus_sent  (ln_sent),
         .crc       (crc),
         .crc_ok    (crc_ok),
         .cfg_we    (cfg_we),
@@ -369,7 +418,7 @@ module pio_sm (
                     end
                     3'b101: cond = (x != y);                // X!=Y
                     3'b110: cond = (jmp_line ? ln_end : pins_in[jmp_pin]) ^ jmp_inv;  // PIN
-                    default: cond = (osr_cnt < 5'd16);      // !OSRE
+                    default: cond = (osr_cnt < (autopull ? pull_at : 5'd16));   // !OSRE
                 endcase
                 if (cond) nx_pc = {long_jmp & instr[12], a_lo};
             end
@@ -479,15 +528,18 @@ module pio_sm (
             OP_OUT: begin
                 if (a_hi == 3'b111) mv_n = 5'd1;            // OUT LINE: bit by bit
                 if (out_shr) begin
-                    data   = osr & ((mv_n == 5'd1) ? 16'd1 : nmask);   // lowest bits go out first
-                    nx_osr = osr >> mv_n;
+                    data   = osr_src & ((mv_n == 5'd1) ? 16'd1 : nmask);   // lowest bits go out first
+                    nx_osr = osr_src >> mv_n;
                 end else begin
-                    data   = osr >> (5'd16 - mv_n);         // highest bits go out first
-                    nx_osr = osr << mv_n;
+                    data   = osr_src >> (5'd16 - mv_n);     // highest bits go out first
+                    nx_osr = osr_src << mv_n;
                 end
-                cnt_sum    = {1'b0, osr_cnt} + {1'b0, mv_n};
+                cnt_sum    = {1'b0, osr_used} + {1'b0, mv_n};
                 nx_osr_cnt = (cnt_sum > 6'd16) ? 5'd16 : cnt_sum[4:0];
-                case (a_hi)
+                txq_pop    = refill && !txq_empty;
+                if (refill && txq_empty && !((a_hi == 3'b111) && (ln_err || ln_loaded))) begin
+                    stall = 1'b1;                           // autopull: nothing to send yet
+                end else case (a_hi)
                     3'b000: begin                           // PINS
                         wr_pins = 1'b1;
                         wr_base = out_base;
@@ -512,6 +564,7 @@ module pio_sm (
                     3'b111: begin                           // LINE (v1: EXEC, not supported)
                         data_bit = data[0];
                         if (ln_err) begin
+                            txq_pop    = 1'b0;
                             nx_osr     = osr;
                             nx_osr_cnt = osr_cnt;
                             raise      = 1'b1;
@@ -523,6 +576,7 @@ module pio_sm (
                             nx_ln_cnt = ln_cnt;
                             nx_loaded = 1'b1;
                         end else begin                      // wait until it is on the line
+                            txq_pop    = 1'b0;
                             nx_osr     = osr;
                             nx_osr_cnt = osr_cnt;
                             if (!ln_ev) begin
@@ -704,6 +758,15 @@ module pio_sm (
         // The transmitter drives its pins by itself. An instruction that writes the same pin wins.
         pin_val  = (pin_val & pin_mask) | (ln_val & ~pin_mask);
         pin_mask = pin_mask | ln_mask;
+
+        // Side-set comes last and wins
+        if (side_dir) begin
+            dir_val  = (dir_val & ~side_mask) | (side_val & side_mask);
+            dir_mask = dir_mask | side_mask;
+        end else begin
+            pin_val  = (pin_val & ~side_mask) | (side_val & side_mask);
+            pin_mask = pin_mask | side_mask;
+        end
     end
 
     // ------------------------------------------------------------------
@@ -751,6 +814,12 @@ module pio_sm (
             start_pc    <= 6'd0;
             halted      <= 1'b0;
             err_code    <= 5'd0;
+            waiting     <= 1'b0;
+            side_pin    <= 5'd0;
+            side_en     <= 1'b0;
+            side_dir    <= 1'b0;
+            autopull    <= 1'b0;
+            pull_thr    <= 5'd0;
         end else begin
             // Clock divider
             if (!en || tick) div_cnt <= 16'd0;
@@ -761,6 +830,7 @@ module pio_sm (
                 delay_cnt <= delay_cnt - 5'd1;
             end else if (exec) begin
                 irq_waiting <= nx_irq_waiting;
+                waiting     <= stall && !raise;
                 to_cnt      <= (stall && timed && !raise) ? to_cnt + 16'd1 : 16'd0;
                 if (do_report) err_code <= a_lo;
                 if (do_halt)   halted   <= 1'b1;
@@ -829,6 +899,13 @@ module pio_sm (
                     end
                     4'd6: err_addr <= cfg_data[5:0];
                     4'd7: tlimit   <= cfg_data;
+                    4'd15: begin
+                        side_pin <= cfg_data[4:0];
+                        side_en  <= cfg_data[5];
+                        side_dir <= cfg_data[6];
+                        autopull <= cfg_data[7];
+                        pull_thr <= cfg_data[12:8];
+                    end
                     4'd8: begin
                         watch <= cfg_data[12:0];
                         pend  <= 13'd0;
@@ -843,6 +920,7 @@ module pio_sm (
                         ln_cnt      <= 5'd0;
                         ln_loaded   <= 1'b0;
                         imm         <= 1'b0;
+                        waiting     <= 1'b0;
                         halted      <= 1'b0;                // a new start address also restarts after an error
                         err_code    <= 5'd0;
                     end
@@ -867,6 +945,7 @@ module pio_sm (
                 ln_cnt      <= 5'd0;
                 ln_loaded   <= 1'b0;
                 imm         <= 1'b0;
+                waiting     <= 1'b0;
                 halted      <= 1'b0;
                 err_code    <= 5'd0;
             end
@@ -892,6 +971,11 @@ module pio_sm (
                 err_addr  <= 6'd0;
                 tlimit    <= 16'd0;
                 watch     <= 13'd0;
+                side_pin  <= 5'd0;
+                side_en   <= 1'b0;
+                side_dir  <= 1'b0;
+                autopull  <= 1'b0;
+                pull_thr  <= 5'd0;
                 pc        <= 6'd0;
                 start_pc  <= 6'd0;
             end

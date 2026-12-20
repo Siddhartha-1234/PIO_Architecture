@@ -25,12 +25,25 @@
 //                        bits 2, 3 = only empty the queues of state machine 0, 1, which runs on,
 //                        bit 5 = also put the settings of the machines in bits 0, 1 back to the defaults,
 //                        bit 6 = clear the IRQ flags, bit 7 = outputs low, pins released
-//   0A xx                read the design version (20 hex = v2.0; v1 answers 00)
+//   0A xx                read the design version (21 hex = v2.1, 20 = v2.0; v1 answers 00)
 //   0B sm 00 {xx xx 00}  fast read of the receive queue of sm: the chip answers the status
 //                        byte, then hi, lo, the next status byte, hi, lo, ... for as long as
 //                        the host keeps CS_n low. Stop after a status byte that shows an empty
 //                        queue (or after any status byte): a word is only taken once its hi
 //                        byte was read. 3 bytes per word instead of two transactions
+//   0C sm {hi lo}        fast write: words for the transmit queue of sm, as many as the host wants, 2 bytes
+//                        each. On every byte the chip answers the number of free places in the queue.
+//                        A word was taken exactly if the answer on its lo byte was not 0. After the first
+//                        word that was not taken, the rest of the transaction is not taken either, so the
+//                        order is kept: go on with that word in a new transaction
+//   0D addr {hi lo}      fast write of program memory: addr as in command 01, then one word after the other
+//   0E addr {xx xx}      read program memory: addr as in command 01 (00 and 01 = state machine 0). The chip
+//                        answers hi, lo, then the next word, ... also while the state machines run
+//   0F sm {xx xx}        read registers of sm, hi then lo. Each word is consistent; stop the state machine
+//                        first if the words must belong together. Order:
+//                        {stopped, waiting, constant next, running, 0, error code[4:0], address[5:0]}, X, Y, ISR, OSR,
+//                        {bits in ISR, bits shifted out of OSR}, {words in TX queue, words in RX queue}, CRC,
+//                        pins 15..0, pins 19..16, then six words of 0 and again from the start
 
 `default_nettype none
 
@@ -58,6 +71,14 @@ module spi_host #(
     // Error reports (command 08)
     input  wire [NUM_SM*8-1:0]  err_byte,
     input  wire [NUM_SM*AW-1:0] sm_pc,
+
+    // Queue levels, program memory and registers to read (commands 0C, 0E, 0F)
+    input  wire [NUM_SM*4-1:0]  txq_level,
+    output wire [NUM_SM-1:0]    rb_mem_sel,
+    output wire [AW-1:0]        rb_addr,
+    input  wire [15:0]          rb_mem_word,
+    output wire [NUM_SM-1:0]    rb_sm_sel,
+    input  wire [15:0]          rb_reg_word,
 
     // Reset (command 09), one-cycle strobes
     output reg  [NUM_SM-1:0]    rst_sm,
@@ -89,7 +110,7 @@ module spi_host #(
     // ------------------------------------------------------------------
     // Synchronise the SPI pins and find SCK edges
     // ------------------------------------------------------------------
-    localparam VERSION = 8'h20;
+    localparam VERSION = 8'h21;
 
     reg [2:0] sck_s;
     reg [1:0] cs_s;
@@ -126,6 +147,11 @@ module spi_host #(
     reg [7:0]  rd_lo;       // low byte of the word read by command 05
     reg [1:0]  rd_step;     // command 0B: the byte on MISO now is 1 = a status byte, 2 = hi, 3 = lo
     reg        rd_go;       // command 0B: that status byte announced a word
+    reg        wr_lo;       // commands 0C to 0F: 1 = the next byte is the low byte of a word
+    reg        wr_ok;       // command 0C: there is a place for this word
+    reg        wr_stop;     // command 0C: a word found no place, take no more in this transaction
+    reg        rb_go;       // commands 0E, 0F: fetch the word at wr_addr now
+    reg [AW-1:0] wr_addr;   // commands 0D to 0F: address of the next word
 
     wire [7:0] rx_byte = {shift_in, mosi_bit};   // complete byte on the 8th rising edge
     wire       byte_done = sck_rise && (bit_cnt == 3'd7);
@@ -176,10 +202,35 @@ module spi_host #(
     assign rd_word  = rd_word_r;
     assign rd_valid = rd_valid_r;
 
+    // Commands 0C to 0F
+    reg [3:0] tx_free;          // places in the transmit queue of the named state machine for this transaction
+    integer   q;
+    always @(*) begin
+        tx_free = 4'd0;
+        for (q = 0; q < NUM_SM; q = q + 1)
+            if (rd_sm_onehot[q] && !wr_stop) tx_free = 4'd8 - txq_level[q*4 +: 4];
+    end
+
+    wire is_wr   = (cmd == 8'h0C) || (cmd == 8'h0D);
+    wire is_rb   = (cmd == 8'h0E) || (cmd == 8'h0F);
+
+    assign rb_addr    = wr_addr;
+    assign rb_sm_sel  = b1_onehot;
+    generate
+        for (s = 0; s < NUM_SM; s = s + 1) begin : g_rb
+            assign rb_mem_sel[s] = (b1[7:6] == s + 1) || ((s == 0) && (b1[7:6] == 2'd0));
+        end
+    endgenerate
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rd_step   <= 2'd0;
             rd_go     <= 1'b0;
+            wr_lo     <= 1'b0;
+            wr_ok     <= 1'b0;
+            wr_stop   <= 1'b0;
+            rb_go     <= 1'b0;
+            wr_addr   <= {AW{1'b0}};
             bit_cnt   <= 3'd0;
             shift_in  <= 7'd0;
             byte_idx  <= 3'd0;
@@ -217,11 +268,21 @@ module spi_host #(
             rst_cfg  <= {NUM_SM{1'b0}};
             rst_q    <= {NUM_SM{1'b0}};
             rst_pins <= 1'b0;
+            rb_go    <= 1'b0;
+
+            // Commands 0E, 0F: the address was set one clock ago, the word is ready. Well before the next
+            // falling edge of SCK
+            if (rb_go) begin
+                tx_next <= (cmd == 8'h0E) ? rb_mem_word[15:8] : rb_reg_word[15:8];
+                rd_lo   <= (cmd == 8'h0E) ? rb_mem_word[7:0]  : rb_reg_word[7:0];
+                wr_addr <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
+            end
 
             if (!selected) begin
                 // CS_n high: get ready for the next command
                 bit_cnt  <= 3'd0;
                 byte_idx <= 3'd0;
+                wr_stop  <= 1'b0;
                 tx_shift <= 8'd0;
                 tx_load  <= 1'b0;
             end else begin
@@ -258,7 +319,11 @@ module spi_host #(
                             if (rx_byte == 8'h0A) tx_next <= VERSION;
                         end
                         3'd1: begin
-                            b1 <= rx_byte;
+                            b1      <= rx_byte;
+                            wr_lo   <= 1'b0;
+                            wr_addr <= (cmd == 8'h0F) ? {AW{1'b0}} : rx_byte[AW-1:0];
+                            rb_go   <= is_rb;
+                            if (cmd == 8'h0C) tx_next <= {4'd0, tx_free};
                             case (cmd)
                                 8'h03: run_mask <= rx_byte;
                                 8'h05: begin
@@ -314,6 +379,31 @@ module spi_host #(
                         end
                         default: ;
                     endcase
+
+                    if (is_wr && (byte_idx >= 3'd2)) begin
+                        wr_lo <= ~wr_lo;
+                        if (!wr_lo) begin                    // hi byte. Decide now whether there is a place:
+                            b2      <= rx_byte;              // only the host fills the queue, so it stays free
+                            wr_ok   <= (tx_free != 4'd0);
+                            wr_stop <= (tx_free == 4'd0);
+                            if (cmd == 8'h0C) tx_next <= {4'd0, tx_free};
+                        end else if (cmd == 8'h0C) begin     // lo byte: the word is complete
+                            txq_push <= b1_onehot & {NUM_SM{wr_ok}};
+                            txq_data <= {b2, rx_byte};
+                            tx_next  <= {4'd0, tx_free} - {7'd0, wr_ok};
+                        end else begin
+                            imem_we   <= mem_sel;
+                            imem_addr <= wr_addr;
+                            imem_data <= {b2, rx_byte};
+                            wr_addr   <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
+                        end
+                    end
+
+                    if (is_rb && (byte_idx >= 3'd2)) begin
+                        wr_lo <= ~wr_lo;
+                        if (!wr_lo) tx_next <= rd_lo;        // hi is out
+                        else        rb_go   <= 1'b1;         // lo is out: fetch the next word
+                    end
 
                     if ((cmd == 8'h0B) && (byte_idx >= 3'd2)) begin
                         case (rd_step)

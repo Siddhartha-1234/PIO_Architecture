@@ -33,6 +33,21 @@ module tt_um_SiddMadeUp_pio (
     localparam AW     = 6;      // 64 instructions per state machine
 
     // ------------------------------------------------------------------
+    // Reset: starts at once, ends in step with the clock. Otherwise some of the registers could leave
+    // the reset one clock earlier than others.
+    // ------------------------------------------------------------------
+    reg rst_meta, rst_i_n;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rst_meta <= 1'b0;
+            rst_i_n  <= 1'b0;
+        end else begin
+            rst_meta <= 1'b1;
+            rst_i_n  <= rst_meta;
+        end
+    end
+
+    // ------------------------------------------------------------------
     // Wires between the blocks
     // ------------------------------------------------------------------
     wire [NUM_SM-1:0] imem_we;
@@ -67,6 +82,14 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM*8-1:0]  err_byte;
     wire [12:0]          pins_chg;
 
+    wire [NUM_SM*4-1:0]  txq_level, rxq_level;
+    wire [NUM_SM-1:0]    rb_mem_sel, rb_sm_sel;
+    wire [AW-1:0]        rb_addr;
+    wire [15:0]          rb_mem_word;
+    reg  [15:0]          rb_reg_word;
+    wire [NUM_SM*16-1:0] sm_x, sm_y, sm_osr, sm_isr, sm_crc, sm_cnt;
+    wire [NUM_SM*2-1:0]  sm_busy;
+
     wire miso;
     wire [6:0] uo_pins;
 
@@ -86,7 +109,7 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     spi_host #(.NUM_SM(NUM_SM), .AW(AW)) u_host (
         .clk       (clk),
-        .rst_n     (rst_n),
+        .rst_n     (rst_i_n),
         .cs_n      (ui_in[0]),
         .sck       (ui_in[1]),
         .mosi      (ui_in[2]),
@@ -97,6 +120,12 @@ module tt_um_SiddMadeUp_pio (
         .rxq_pop   (host_rxq_pop),
         .err_byte  (err_byte),
         .sm_pc     (sm_pc),
+        .txq_level (txq_level),
+        .rb_mem_sel  (rb_mem_sel),
+        .rb_addr     (rb_addr),
+        .rb_mem_word (rb_mem_word),
+        .rb_sm_sel   (rb_sm_sel),
+        .rb_reg_word (rb_reg_word),
         .rst_sm    (rst_sm),
         .rst_cfg   (rst_cfg),
         .rst_q     (rst_q),
@@ -118,13 +147,41 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     prog_mem #(.NUM_SM(NUM_SM), .AW(AW)) u_mem (
         .clk   (clk),
-        .rst_n (rst_n),
+        .rst_n (rst_i_n),
         .we    (imem_we),
         .waddr (imem_addr),
         .wdata (imem_data),
         .raddr (sm_pc),
-        .rdata (sm_instr)
+        .rdata (sm_instr),
+        .h_sel  (rb_mem_sel),
+        .h_addr (rb_addr),
+        .h_data (rb_mem_word)
     );
+
+    // ------------------------------------------------------------------
+    // Registers the host can read (command 0F): word rb_addr[3:0] of the named state machine
+    // ------------------------------------------------------------------
+    reg [15:0] rb_w;
+    integer    r;
+    always @(*) begin
+        rb_reg_word = 16'd0;
+        for (r = 0; r < NUM_SM; r = r + 1) begin
+            case (rb_addr[3:0])
+                4'd0:    rb_w = {sm_halted[r], sm_busy[r*2 +: 2], run_mask[r], 1'b0, sm_err[r*5 +: 5], sm_pc[r*AW +: AW]};
+                4'd1:    rb_w = sm_x[r*16 +: 16];
+                4'd2:    rb_w = sm_y[r*16 +: 16];
+                4'd3:    rb_w = sm_isr[r*16 +: 16];
+                4'd4:    rb_w = sm_osr[r*16 +: 16];
+                4'd5:    rb_w = sm_cnt[r*16 +: 16];
+                4'd6:    rb_w = {4'd0, txq_level[r*4 +: 4], 4'd0, rxq_level[r*4 +: 4]};
+                4'd7:    rb_w = sm_crc[r*16 +: 16];
+                4'd8:    rb_w = pins_in[15:0];
+                4'd9:    rb_w = pins_in[31:16];
+                default: rb_w = 16'd0;
+            endcase
+            rb_reg_word = rb_reg_word | (rb_w & {16{rb_sm_sel[r]}});
+        end
+    end
 
     // ------------------------------------------------------------------
     // State machines, each with a transmit queue and a receive queue
@@ -137,31 +194,33 @@ module tt_um_SiddMadeUp_pio (
 
             fifo #(.W(16), .DEPTH_LOG2(3)) u_txq (
                 .clk   (clk),
-                .rst_n (rst_n),
+                .rst_n (rst_i_n),
                 .clr   (rst_sm[s] | rst_q[s]),
                 .push  (host_txq_push[s]),
                 .din   (host_txq_data),
                 .pop   (txq_pop[s]),
                 .dout  (txq_dout[s*16 +: 16]),
                 .empty (txq_empty[s]),
-                .full  (txq_full[s])
+                .full  (txq_full[s]),
+                .level (txq_level[s*4 +: 4])
             );
 
             fifo #(.W(16), .DEPTH_LOG2(3)) u_rxq (
                 .clk   (clk),
-                .rst_n (rst_n),
+                .rst_n (rst_i_n),
                 .clr   (rst_sm[s] | rst_q[s]),
                 .push  (rxq_push[s]),
                 .din   (rxq_din[s*16 +: 16]),
                 .pop   (host_rxq_pop[s]),
                 .dout  (rxq_dout[s*16 +: 16]),
                 .empty (rxq_empty[s]),
-                .full  (rxq_full[s])
+                .full  (rxq_full[s]),
+                .level (rxq_level[s*4 +: 4])
             );
 
             pio_sm u_sm (
                 .clk       (clk),
-                .rst_n     (rst_n),
+                .rst_n     (rst_i_n),
                 .en        (run_mask[s]),
                 .rst_sm    (rst_sm[s]),
                 .rst_cfg   (rst_cfg[s]),
@@ -185,6 +244,13 @@ module tt_um_SiddMadeUp_pio (
                 .irq_flags (irq_flags),
                 .irq_set   (sm_irq_set[s*2 +: 2]),
                 .irq_clr   (sm_irq_clr[s*2 +: 2]),
+                .x_o       (sm_x[s*16 +: 16]),
+                .y_o       (sm_y[s*16 +: 16]),
+                .osr_o     (sm_osr[s*16 +: 16]),
+                .isr_o     (sm_isr[s*16 +: 16]),
+                .crc_o     (sm_crc[s*16 +: 16]),
+                .cnt_o     (sm_cnt[s*16 +: 16]),
+                .busy_o    (sm_busy[s*2 +: 2]),
                 .cfg_we    (cfg_we[s]),
                 .cfg_sel   (cfg_sel),
                 .cfg_data  (cfg_data)
@@ -207,8 +273,8 @@ module tt_um_SiddMadeUp_pio (
         end
     end
 
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) irq_flags <= 2'b00;
+    always @(posedge clk or negedge rst_i_n) begin
+        if (!rst_i_n) irq_flags <= 2'b00;
         else        irq_flags <= (irq_flags & ~irq_clr_any) | irq_set_any;
     end
 
@@ -217,7 +283,7 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     pio_pins #(.NUM_SM(NUM_SM)) u_pins (
         .clk      (clk),
-        .rst_n    (rst_n),
+        .rst_n    (rst_i_n),
         .clr      (rst_pins),
         .pin_mask (sm_pin_mask),
         .pin_val  (sm_pin_val),

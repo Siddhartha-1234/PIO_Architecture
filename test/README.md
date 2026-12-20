@@ -8,6 +8,15 @@ See below to get started or for more information, check the [website](https://ti
 1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
 2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
 
+## What is tested
+
+| File | Content |
+|---|---|
+| `test.py` | Host commands, instructions, UART, SPI, I2C start, errors, resets |
+| `test_line.py` | Bit timer, NRZI, stuffing, CRC (USB and CAN coding) |
+| `test_v21.py` | Fast writes, read-back, reset release, side-set, autopull, CAN arbitration and bit errors |
+| `test_random.py` + `model.py` | Random programs, settings, pins and host activity. Every register and pin against a Python model in every clock. RTL only. Longer runs: `make COCOTB_TEST_MODULES=test_random SEED=7 CLOCKS=400000` |
+
 ## How to run
 
 To run the RTL simulation:

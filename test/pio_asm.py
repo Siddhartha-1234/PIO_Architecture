@@ -136,12 +136,28 @@ def set_(dst, val, d=0):
     return _ins(0b111, d, (SET_DST[dst] << 5) | val)
 
 
+def side(ins, level, far=False):
+    """The same instruction with a side-set value (for programs that run with side_setting()).
+    Every instruction of such a program needs one. The delay is then 0..15, or 0..7 for a JMP with far=True.
+    Also takes the two words of an LDI."""
+    if isinstance(ins, (list, tuple)):
+        return [side(ins[0], level), *ins[1:]]
+    if far and ins >> 13:
+        raise ValueError("far=True is for JMP")
+    d = ins >> 8 & (15 if far else 31)
+    if d > (7 if far else 15):
+        raise ValueError(f"delay {d} does not fit next to a side-set value")
+    top = ins & 0x1000 if far else (d >> 3) << 12
+    return ins & 0xE0FF | top | int(bool(level)) << 11 | (d & 7) << 8
+
+
 # ---------------------------------------------------------------------------
 # Settings (SPI command 0x02)
 # ---------------------------------------------------------------------------
 SET_CLKDIV, SET_PINS, SET_EXECCTRL, SET_WRAP, SET_PC, SET_CTRL, SET_ERR, SET_TLIMIT, SET_WATCH = range(9)
-SET_BITLEN, SET_SAMPLE, SET_LINE, SET_POLY, SET_CRCINIT, SET_RESIDUE = range(9, 15)
+SET_BITLEN, SET_SAMPLE, SET_LINE, SET_POLY, SET_CRCINIT, SET_RESIDUE, SET_SIDE = range(9, 16)
 ERR_TIMEOUT, ERR_CRC, ERR_STUFF, ERR_LOST = 1, 2, 3, 4          # error codes the hardware raises by itself
+ERR_ARB, ERR_BIT = 5, 6                         # bus check: sent 1 and read 0, sent 0 and read 1
 
 
 def pin_bases(out_base=0, set_base=0, in_base=0):
@@ -163,9 +179,22 @@ def ctrl(long_jmp=0, jmp_inv=0, autopush=0, err_en=0, push_thr=16, jmp_line=0, c
     return int(long_jmp) | int(jmp_inv) << 1 | int(autopush) << 2 | int(err_en) << 3 | push_thr << 4 | int(jmp_line) << 9 | int(crc_pins) << 10
 
 
-def line(pin, resync=0, fall_only=0, nrzi=0, stuff=0, diff=0):
-    """SET_LINE. stuff: 0 none, 1 = USB (a 0 after six 1s), 2 = CAN (the opposite after five equal bits)."""
-    return pin | int(resync) << 5 | int(fall_only) << 6 | int(nrzi) << 7 | stuff << 8 | int(diff) << 10
+def line(pin, resync=0, fall_only=0, nrzi=0, stuff=0, diff=0, check=0, tx_pin=None):
+    """SET_LINE. stuff: 0 none, 1 = USB (a 0 after six 1s), 2 = CAN (the opposite after five equal bits).
+    check: compare every sent bit with the line at SAMPLE (errors 5 and 6).
+    tx_pin: transmit on this pin (0..14) instead of on `pin`, for a transceiver with two wires."""
+    if tx_pin is not None and not 0 <= tx_pin <= 14:
+        raise ValueError(f"pin {tx_pin} is not an output")
+    return (pin | int(resync) << 5 | int(fall_only) << 6 | int(nrzi) << 7 | stuff << 8 | int(diff) << 10
+            | int(check) << 11 | (0 if tx_pin is None else tx_pin + 1) << 12)
+
+
+def side_setting(pin=0, en=1, dirs=0, autopull=0, pull_thr=16):
+    """SET_SIDE. en: every instruction writes `pin` with its side() value (dirs: its direction).
+    autopull: OUT fetches the next word by itself after pull_thr bits."""
+    if not 1 <= pull_thr <= 16:
+        raise ValueError("pull_thr must be 1..16")
+    return pin | int(en) << 5 | int(dirs) << 6 | int(autopull) << 7 | pull_thr << 8
 
 
 def crc_settings(width, poly, init, invert):

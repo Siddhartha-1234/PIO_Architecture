@@ -12,7 +12,8 @@ module fifo #(
     input  wire         pop,
     output wire [W-1:0] dout,
     output wire         empty,
-    output wire         full
+    output wire         full,
+    output wire [DEPTH_LOG2:0] level    // words in the queue
 );
 
     localparam D = 1 << DEPTH_LOG2;
@@ -44,6 +45,7 @@ module fifo #(
     end
 
     assign dout  = mem[rp[DEPTH_LOG2-1:0]];
+    assign level = wp - rp;
     assign empty = (wp == rp);
     assign full  = (wp[DEPTH_LOG2-1:0] == rp[DEPTH_LOG2-1:0]) &&
                    (wp[DEPTH_LOG2]     != rp[DEPTH_LOG2]);

@@ -21,6 +21,16 @@
 // Lost bits raise error 4: a received bit that nobody took in time, or a gap inside a
 //   transmitted message because the next bit came too late.
 //
+// Bus check (v2.1, off by default). For buses with several senders (CAN). While it is on, the transmitter
+//   starts each bit at count 0 and reads the line pin back at count SAMPLE, so both settings mean the same
+//   as for the receiver. If the line differs from what was sent, the unit stops driving at once:
+//   error 5 = a 1 was sent and a 0 came back (another sender won), error 6 = the opposite.
+//   Only bits that the unit drove are compared, so the ACK slot of CAN, which the program leaves
+//   alone, can be answered by a receiver. SAMPLE must be 4 or more: the pin takes 3 clocks to come back.
+//
+// Transmit pin (v2.1). Normally the line pin sends and receives. A transceiver has two wires: then the line pin
+//   is the receive wire, and setting 11 bits 15:12 = transmit pin + 1 (pins 0..14, 0 = the line pin).
+//
 // CRC. A serial shift register, fed with every IN LINE / OUT LINE bit in the
 //   order the bits are on the wire. Polynomial, start value and residue are
 //   aligned to bit 15, so any width from 1 to 16 works.
@@ -55,6 +65,8 @@ module pio_line (
     output reg         line_end,    // both lines of the pair were low at that event (USB: end of packet)
     output reg         stuff_err,
     output reg         lost_err,
+    output reg         bus_err,     // the line did not follow the transmitter
+    output reg         bus_sent,    // the level it had sent
     output reg  [15:0] crc,
     output wire        crc_ok,
 
@@ -75,6 +87,8 @@ module pio_line (
     reg        nrzi;         // 11, bit 7      0 = change, 1 = no change
     reg [1:0]  stuff;        // 11, bits 9:8   0 = none, 1 = a 0 after six 1s (USB), 2 = the opposite after five equal (CAN)
     reg        diff;         // 11, bit 10     pin+1 carries the inverse
+    reg        check;        // 11, bit 11     compare every sent bit with the line
+    reg [3:0]  tx_sel;       // 11, bits 15:12 transmit pin + 1 (0 = the line pin)
     reg [15:0] poly;         // 12: CRC polynomial, aligned to bit 15
     reg [15:0] crc_init;     // 13: CRC start value
     reg [15:0] residue;      // 14: CRC value after a correct message including its CRC
@@ -92,11 +106,19 @@ module pio_line (
     reg        hold;
     reg        active;       // receive: inside a message. Transmit: at least one bit was handed over
     reg        gap;          // transmit: a bit time passed without a bit
+    reg        driven;       // transmit: the bit that is on the line now came from this unit
 
     wire lvl     = pins_in[pin];
     wire lvl2    = pins_in[pin + 5'd1];
     wire changed = resync && !tx_mode && (lvl != lvl_d) && !(fall_only && lvl);
-    wire hit     = en && (bitlen != 16'd0) && (cnt == sample) && !changed;
+    wire timing  = en && (bitlen != 16'd0) && !changed;
+    wire at_smp  = timing && (cnt == sample);
+    wire at_zero = timing && (cnt == 16'd0);
+    wire hit     = (tx_mode && check) ? at_zero : at_smp;
+
+    // Transmit pin, and the comparison of the sent bit with the line
+    wire [4:0] tpin = (tx_sel == 4'd0) ? pin : {1'b0, tx_sel} - 5'd1;
+    wire mismatch   = at_smp && tx_mode && check && driven && !bus_err && (lvl != last);
 
     // Stuffing: is the bit at this event a stuff bit?
     wire stuff_now = ((stuff == 2'd1) && (run == 3'd6)) || ((stuff == 2'd2) && (run == 3'd5));
@@ -107,7 +129,7 @@ module pio_line (
     wire rx_b  = nrzi ? (lvl == last) : lvl;
 
     // Transmit: the bit to put on the line, if any
-    wire tx_now = hit && tx_mode && (stuff_now || full);
+    wire tx_now = hit && tx_mode && (stuff_now || full) && !bus_err;
     wire tx_b   = stuff_now ? stuff_bit : hold;
     wire tx_lvl = nrzi ? (tx_b ? last : ~last) : tx_b;
 
@@ -115,11 +137,11 @@ module pio_line (
         pin_mask = 32'd0;
         pin_val  = 32'd0;
         if (tx_now) begin
-            pin_mask[pin] = 1'b1;
-            pin_val[pin]  = tx_lvl;
+            pin_mask[tpin] = 1'b1;
+            pin_val[tpin]  = tx_lvl;
             if (diff) begin
-                pin_mask[pin + 5'd1] = 1'b1;
-                pin_val[pin + 5'd1]  = ~tx_lvl;
+                pin_mask[tpin + 5'd1] = 1'b1;
+                pin_val[tpin + 5'd1]  = ~tx_lvl;
             end
         end
     end
@@ -144,6 +166,8 @@ module pio_line (
             nrzi      <= 1'b0;
             stuff     <= 2'd0;
             diff      <= 1'b0;
+            check     <= 1'b0;
+            tx_sel    <= 4'd0;
             poly      <= 16'd0;
             crc_init  <= 16'd0;
             residue   <= 16'd0;
@@ -162,6 +186,9 @@ module pio_line (
             lost_err  <= 1'b0;
             active    <= 1'b0;
             gap       <= 1'b0;
+            driven    <= 1'b0;
+            bus_err   <= 1'b0;
+            bus_sent  <= 1'b0;
             crc       <= 16'd0;
         end else begin
             lvl_d <= lvl;
@@ -207,6 +234,12 @@ module pio_line (
                 end
             end
 
+            if (hit && tx_mode) driven <= tx_now;
+            if (mismatch) begin
+                bus_err  <= 1'b1;
+                bus_sent <= last;
+            end
+
             // An event from before this bit was handed over says nothing about it
             if (tx_load) ev <= 1'b0;
 
@@ -220,6 +253,8 @@ module pio_line (
                 lost_err  <= 1'b0;
                 active    <= go_rx;
                 gap       <= 1'b0;
+                driven    <= 1'b0;
+                bus_err   <= 1'b0;
                 line_end  <= 1'b0;
                 // Receive starts just after the first change, so the level before it was the opposite one
                 last      <= go_tx ? lvl : ~lvl;
@@ -244,6 +279,8 @@ module pio_line (
                 lost_err  <= 1'b0;
                 active    <= 1'b0;
                 gap       <= 1'b0;
+                driven    <= 1'b0;
+                bus_err   <= 1'b0;
                 crc       <= 16'd0;
             end
 
@@ -258,6 +295,8 @@ module pio_line (
                         nrzi      <= cfg_data[7];
                         stuff     <= cfg_data[9:8];
                         diff      <= cfg_data[10];
+                        check     <= cfg_data[11];
+                        tx_sel    <= cfg_data[15:12];
                     end
                     4'd12: poly     <= cfg_data;
                     4'd13: crc_init <= cfg_data;
@@ -274,6 +313,8 @@ module pio_line (
                 nrzi      <= 1'b0;
                 stuff     <= 2'd0;
                 diff      <= 1'b0;
+                check     <= 1'b0;
+                tx_sel    <= 4'd0;
                 poly      <= 16'd0;
                 crc_init  <= 16'd0;
                 residue   <= 16'd0;
