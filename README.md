@@ -15,7 +15,7 @@ capture, a queue route and a debugger. Everything is off after a reset, and then
 - `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
 - `docs/verification.md`: what was checked, how, and what was not.
 
-**Status of version 3: tests 85/85 in simulation, gate-level tests 83/83, clean local layout except for 1 antenna violation (21 Dec 2026): 42,062 cells, 56.0 % utilisation, setup slack +4.18 ns (slow corner), hold slack +0.10 ns at 48 MHz. Not yet run on the FPGA board.**
+**Status of version 3: tests 85/85 in simulation, gate-level tests 83/83, clean local layout (22 Dec 2026): 41,401 cells, 55.7 % utilisation, setup slack +6.49 ns (slow corner), hold slack +0.11 ns at 48 MHz, 0 DRC / LVS / antenna violations. On the FPGA board (22 Dec 2026): all 25 protocols and the V3 cards pass.**
 
 Before: **version 2.1** (20 Dec 2026) (simulation and a clean local layout, see docs/flow_runs.md; no FPGA run yet): fast writes, read-back of programs
 and registers, reset synchroniser, side-set, autopull, and a bus check for CAN. Everything new is off after a reset.

@@ -1,8 +1,8 @@
 # Verification of version 3
 
-SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board. Code: RTL fingerprint `eb8baa8e23c7ff06` (sha256 of the sha256 list of `src/*.v`).
+SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board. Code: RTL fingerprint `36bd15b4071c6e65` (sha256 of the sha256 list of `src/*.v`).
 
-## What was run on the final code (21 Dec 2026)
+## What was run on the final code (22 Dec 2026)
 
 | Check | Result |
 |---|---|
@@ -10,12 +10,12 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board. Code: RTL 
 | Tests of version 2.1, only the version number edited | 49 / 49 (SIM) |
 | New tests: `test_v3` 13, `test_v3_fabric` 13, `test_random_v3` 1, `test_parity` 2, `test_images` 6, `test_heldout` 1 | 36 / 36 (SIM) |
 | Compiler | 39 wrong descriptions refused with the right message, examples reproducible |
-| Layout, 8x4, 48 MHz | 42,062 cells, 56.0 % used, setup +4.18 ns (slow corner), hold +0.10 ns, 0 setup, hold, slew, capacitance, DRC and LVS errors, **1 antenna violation**, 327 fan-out notes, 17.0 mW estimated (LOCAL) |
+| Layout, 8x4, 48 MHz | 41,401 cells, 55.7 % used, setup +6.49 ns (slow corner), hold +0.11 ns, 0 setup, hold, slew, capacitance, antenna, DRC and LVS errors, 324 fan-out notes, 17.1 mW estimated (LOCAL) |
 | Gate-level tests on the layout netlist, no wire delays | 83 / 83 |
-| FPGA builds (Vivado) | V2.1 +2.35 ns, B1 +1.95 ns, full version +0.18 ns setup slack; 4,390 / 5,117 / 6,857 LUTs |
+| FPGA builds (Vivado) | V2.1 +2.35 ns, B1 +1.95 ns, full version +0.18 ns, after the fixes of 22 Dec +0.96 ns setup slack; 4,390 / 5,117 / 6,857 LUTs |
 
-Run on the RTL shortly before the last cleanup or on the same RTL: 18 of 18 protocol cards, 3 new cards with the CRC in the engine, 4 of 4 tests of the
-FPGA wrapper, random test with 15 seeds of 60,000 clocks.
+Also on this RTL: 22 of 22 protocol cards (SIM), 4 of 4 tests of the FPGA wrapper (SIM), 400,000 clocks of the random test equal (SIM).
+The LUT counts are from the version before the fixes of 22 Dec.
 
 ## How far the tests can be trusted
 
@@ -35,15 +35,14 @@ FPGA wrapper, random test with 15 seeds of 60,000 clocks.
 | One owner per pin, open drain never drives a 1 | `test_ownership`, `formal/events.sv` |
 | An edge is never lost by a clear in the same clock | `test_edge_events`, `formal/events.sv` |
 | Exact number of clock edges, no short pulse | `test_plan_build_a`, `test_spi_modes`, `formal/timer.sv` |
-| No drift | `test_deadlines`: 2,000 periods |
+| No drift | `test_deadlines`: 10,000 periods, 2,000 at gate level |
 | One step = one instruction, side effects once | `test_break_and_step`, `test_step_equals_running` |
 
 ## Not done, or weak
 
-- **Nothing of version 3 has run on the board.** No real devices, no real PC on USB, no decoding with an independent logic analyzer.
+- On the FPGA board (22 Dec 2026, HW) all 25 protocols pass with version 3, and the cards for fast writes, CRC in the engine and the V3 bridge; 20 repeated runs passed. No real devices, no real PC on USB, no decoding with an independent logic analyzer.
 - The model, the RTL and the tests have the same author. A shared misunderstanding of the plan would not show.
 - The random test does not cover the SPI command parser; directed tests do.
-- The plan asks for 10,000 deadline periods; the test runs 2,000.
 - Settings written with command `02` cannot be read back.
 - Gate-level tests have no wire delays; timing rests on the static analysis.
 - The full FPGA build has only 0.18 ns of slack.

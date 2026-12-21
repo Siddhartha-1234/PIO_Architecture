@@ -38,6 +38,11 @@
   "//": "program memory bit. The reason is in the file.",
   "SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_delay4.abc",
 
+  "//": "GRT_ANTENNA_REPAIR_ITERS, DRT_ANTENNA_REPAIR_ITERS - Rounds of antenna repair (default 3). Version 3 had one violation",
+  "//": "left after three rounds.",
+  "GRT_ANTENNA_REPAIR_ITERS": 10,
+  "DRT_ANTENNA_REPAIR_ITERS": 10,
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,

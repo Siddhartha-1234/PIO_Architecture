@@ -171,7 +171,13 @@ module v3_core #(
     // ------------------------------------------------------------------
     wire       m0_hit, m1_hit, dl_late, sh_fault;
     reg  [6:0] flag;                    // bits 9 to 15
-    wire       trespass = |(sm_writes & own);
+    // A register here cuts the long path program memory -> decoder -> pins -> flag. The flag comes one clock later
+    reg  [14:0] wrong_pin;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) wrong_pin <= 15'd0;
+        else        wrong_pin <= clean ? 15'd0 : (sm_writes & own);
+    end
+    wire       trespass = |wrong_pin;
     wire [6:0] flag_set = {bad_frame, denied, sh_fault, trespass, dl_late, m1_hit, m0_hit};
     assign events = {flag, |over, pend};
     always @(posedge clk or negedge rst_n) begin
@@ -194,7 +200,15 @@ module v3_core #(
         wire [1:0]  t_start, t_lead, t_trail, t_last, t_done, t_sclk, t_sel, t_trig, t_lvl;
         wire [1:0]  s_ready, s_need, s_drain, s_done, s_fault, s_txd, s_pop, s_push;
         wire [31:0] s_din;
-        wire [1:0]  hit;
+        wire [1:0]  hit_now;
+        reg  [1:0]  hit_q;          // the word is compared in one clock, the hit is used in the next: otherwise the longest path of
+                                    // the chip would go on from here through the tables and the IRQ flags
+        always @(posedge clk or negedge rst_n) begin
+            if (!rst_n)      hit_q <= 2'b00;
+            else if (clean)  hit_q <= 2'b00;
+            else if (!pause) hit_q <= hit_now;
+        end
+        wire [1:0]  hit = hit_q & {2{!pause}};      // a hit just before a freeze waits for the end of the freeze
         wire        dl_fire;
         wire [1:0]  is_tx = {shf_role[3:2] == 2'd1, shf_role[1:0] == 2'd1};
         wire [1:0]  is_rx = {shf_role[3:2] == 2'd2, shf_role[1:0] == 2'd2};
@@ -261,7 +275,7 @@ module v3_core #(
             wire [35:0] c = mat[s*36 +: 36];
             wire _unused = &{c[35:34], 1'b0};     // IRQ flags: see irq_set
             match u_m (.on (live && c[33]), .value (c[15:0]), .mask (c[31:16]), .src (c[32]), .accept (rx_accept),
-                       .word (rx_word), .hit (hit[s]));
+                       .word (rx_word), .hit (hit_now[s]));
         end
         assign {m1_hit, m0_hit} = hit;
 

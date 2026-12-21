@@ -6,6 +6,7 @@ Only the chip's pins are used, so these tests also run on the gate-level netlist
 are stopped: the hardware does the transfer alone.
 """
 
+import os
 import random
 
 import cocotb
@@ -545,9 +546,10 @@ async def test_deadlines(dut):
     await host.timer(0, mode=2, half=30, clk=9, trig=2)
     await host.start_fabric()
     rec = Recorder(dut)
-    await host.cycles(48 * 2000 + 300)
+    periods = 2000 if os.environ.get("GATES") == "yes" else 10000       # (gate level is about 20 times slower)
+    await host.cycles(48 * periods + 300)
     ups = [t for t, v in edges(rec.pin(9)) if v]
-    assert len(ups) >= 2000 and all((t - ups[0]) == 48 * i for i, t in enumerate(ups)), "no drift"
+    assert len(ups) >= periods and all((t - ups[0]) == 48 * i for i, t in enumerate(ups)), "no drift"
     due, start = await host.get(0x8009), await host.get(0x800A)
     assert await host.get(0x8006) == 0
     # work of 70 clocks in periods of 48: every second deadline is missed, the others are still on the grid

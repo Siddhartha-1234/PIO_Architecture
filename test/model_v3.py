@@ -130,6 +130,7 @@ class Chip3(Chip):
         self.result = 0
         self.q, self.streak = [0] * 13, [0] * 13             # glitch filters
         self.seen = 0                                        # the inputs as seen one clock ago
+        self.hits_before, self.wrong_before = [False, False], False      # both are used one clock after they happen
         self.pend = self.over = self.flag = 0
         self.moves = self.dropped = 0
         self.timer, self.shift = [Timer(), Timer()], [Shifter(), Shifter()]
@@ -371,6 +372,12 @@ class Chip3(Chip):
                 accept[k], entering[k] = True, v
         match = [bool(live and at(0x402 + 4 * m) & 2 and accept[at(0x402 + 4 * m) & 1] and
                       not (entering[at(0x402 + 4 * m) & 1] ^ at(0x400 + 4 * m)) & at(0x401 + 4 * m)) for m in (0, 1)]
+        if frozen:
+            match = [False, False]                           # kept until the freeze ends
+        else:
+            match, self.hits_before = self.hits_before, match
+        if clean:
+            self.hits_before = [False, False]
 
         # tables
         common = {0: 0, 1: 1, 6: word[0], 7: word[1], 8: level_rx[0] < 8, 9: level_rx[1] < 8, 10: busy[0], 11: busy[1],
@@ -465,7 +472,7 @@ class Chip3(Chip):
             self.dropped = min(self.dropped + lost, 255)
 
         # event flags
-        trespass = bool(wrote & set(outs))
+        trespass, self.wrong_before = self.wrong_before, bool(wrote & set(outs)) and not clean
         news = match[0] | match[1] << 1 | late << 2 | trespass << 3 | faults << 4
         if clean or arm_now:
             self.pend = self.over = 0
