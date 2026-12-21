@@ -1,0 +1,10 @@
+# A 16-bit SPI read every 10 us without drift. A match unit raises IRQ 0 when the top bit of a sample is set.
+target v3_compact
+pin SCK 9 out
+pin CS 10 out
+pin MISO 15 in
+timer adc burst rate=4MHz bits=16 clk=SCK sel=CS lead=100ns hold=100ns trigger=deadline
+shift sample rx pin=MISO width=16 timer=adc queue=1
+deadline first=10us period=10us timer=adc
+match alarm queue=1 value=0x8000 mask=0x8000 irq=0
+attention rx1 irq mark=4

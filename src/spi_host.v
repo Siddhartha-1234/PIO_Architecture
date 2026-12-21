@@ -26,6 +26,11 @@
 //                        bit 5 = also put the settings of the machines in bits 0, 1 back to the defaults,
 //                        bit 6 = clear the IRQ flags, bit 7 = outputs low, pins released
 //   0A xx                read the design version (21 hex = v2.1, 20 = v2.0; v1 answers 00)
+//   10 index 00 00       read word "index" of the capability table (answered on the last two bytes)
+//   11 ah al dh dl       write one V3 setting          12 ah al 00 00   read a V3 setting or status word
+//   13 mask              set IRQ flags                 14 op            0 disarm, 1 commit, 2 arm, 3 abort, 4 clear settings
+//   15 sm op             debugger: 0 halt, 1 step, 2 continue, 3 snapshot        16 mh ml   clear V3 event flags
+//                        (10 to 16 act on their last byte. More or fewer bytes only raise the frame error flag.)
 //   0B sm 00 {xx xx 00}  fast read of the receive queue of sm: the chip answers the status
 //                        byte, then hi, lo, the next status byte, hi, lo, ... for as long as
 //                        the host keeps CS_n low. Stop after a status byte that shows an empty
@@ -105,13 +110,33 @@ module spi_host #(
     output reg  [15:0]          txq_data,
 
     // IRQ clear (command 07)
-    output reg  [1:0]           irq_clr
+    output reg  [1:0]           irq_clr,
+
+    // Version 3 (commands 10 to 16)
+    input  wire                 attn,           // level on MISO while CS_n is high (0 unless switched on)
+    input  wire [NUM_SM-1:0]    rev,            // commands 05, 0B: turn the word of this queue round
+    input  wire [NUM_SM-1:0]    tx_block,       // this queue end does not belong to the host
+    input  wire [NUM_SM-1:0]    rx_block,
+    input  wire [NUM_SM-1:0]    dbg_halted,     // stopped by the debugger: its program can be read
+    output reg                  x_we,           // command 11
+    output reg                  x_rd,           // commands 10, 12: read x_addr
+    output reg  [15:0]          x_addr,
+    output reg  [15:0]          x_data,
+    input  wire [15:0]          x_word,         // valid one clock after x_rd
+    output reg  [1:0]           irq_set,        // command 13
+    output reg                  ctl,            // command 14
+    output reg  [NUM_SM-1:0]    dbg_cmd,        // command 15
+    output reg  [7:0]           x_op,           // ... their last byte
+    output reg                  ev_ack,         // command 16: x_data = flags to clear
+    output reg                  clean,          // command 09 E3: everything back to the start
+    output reg                  denied,         // the host tried to use a queue end that is not its own
+    output reg                  bad_frame       // a command 10 to 16 with too few or too many bytes, or 17 to FF
 );
 
     // ------------------------------------------------------------------
     // Synchronise the SPI pins and find SCK edges
     // ------------------------------------------------------------------
-    localparam VERSION = 8'h21;
+    localparam VERSION = 8'h30;
 
     reg [2:0] sck_s;
     reg [1:0] cs_s;
@@ -157,7 +182,7 @@ module spi_host #(
     wire [7:0] rx_byte = {shift_in, mosi_bit};   // complete byte on the 8th rising edge
     wire       byte_done = sck_rise && (bit_cnt == 3'd7);
 
-    assign miso = selected ? tx_shift[7] : 1'b0;
+    assign miso = selected ? tx_shift[7] : attn;
 
     // Receive-queue word for the state machine named in byte 1 (commands 05, 08 and 0B)
     wire [NUM_SM-1:0] rd_sm_onehot;
@@ -179,6 +204,11 @@ module spi_host #(
         end
     endgenerate
 
+    function [15:0] rev16(input [15:0] v);
+        integer b;
+        for (b = 0; b < 16; b = b + 1) rev16[b] = v[15 - b];
+    endfunction
+
     reg [15:0] rd_word_r;
     reg        rd_valid_r;
     reg [7:0]  er_byte;         // command 08: report and address of the named state machine
@@ -194,8 +224,8 @@ module spi_host #(
                 er_byte = err_byte[k*8 +: 8];
                 er_pc   = {{(8-AW){1'b0}}, sm_pc[k*AW +: AW]};
             end
-            if (rd_sm_onehot[k] && !rxq_empty[k]) begin
-                rd_word_r  = rxq_data[k*16 +: 16];
+            if (rd_sm_onehot[k] && !rxq_empty[k] && !rx_block[k]) begin
+                rd_word_r  = rev[k] ? rev16(rxq_data[k*16 +: 16]) : rxq_data[k*16 +: 16];
                 rd_valid_r = 1'b1;
             end
         end
@@ -209,7 +239,7 @@ module spi_host #(
     always @(*) begin
         tx_free = 4'd0;
         for (q = 0; q < NUM_SM; q = q + 1)
-            if (rd_sm_onehot[q] && !wr_stop) tx_free = 4'd8 - txq_level[q*4 +: 4];
+            if (rd_sm_onehot[q] && !wr_stop && !tx_block[q]) tx_free = 4'd8 - txq_level[q*4 +: 4];
     end
 
     wire is_wr   = (cmd == 8'h0C) || (cmd == 8'h0D);
@@ -224,10 +254,86 @@ module spi_host #(
     wire [NUM_SM-1:0] rb_take;
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_rb
-            assign rb_take[s] = (cmd == 8'h0E) && !run_mask[s] &&
+            assign rb_take[s] = (cmd == 8'h0E) && (!run_mask[s] || dbg_halted[s]) &&
                                 ((rb_which == s + 1) || ((s == 0) && (rb_which == 2'd0)));
         end
     endgenerate
+
+    // Commands 10 to 16: number of the last byte, and whether this transaction was one of them
+    reg        x_go;            // the word asked for with x_rd is on x_word now
+    reg        x_over;          // more bytes than the command has
+    wire       is_x   = (cmd[7:4] != 4'd0);
+    wire [2:0] x_last = (cmd == 8'h10) ? 3'd3 : ((cmd == 8'h11) || (cmd == 8'h12)) ? 3'd4 :
+                        ((cmd == 8'h15) || (cmd == 8'h16)) ? 3'd2 : 3'd1;
+    wire       x_known = (cmd >= 8'h10) && (cmd <= 8'h16);
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            x_we      <= 1'b0;
+            x_rd      <= 1'b0;
+            x_go      <= 1'b0;
+            x_over    <= 1'b0;
+            x_addr    <= 16'd0;
+            x_data    <= 16'd0;
+            irq_set   <= 2'b00;
+            ctl       <= 1'b0;
+            dbg_cmd   <= {NUM_SM{1'b0}};
+            x_op      <= 8'd0;
+            ev_ack    <= 1'b0;
+            clean     <= 1'b0;
+            denied    <= 1'b0;
+            bad_frame <= 1'b0;
+        end else begin
+            x_we      <= 1'b0;
+            x_rd      <= 1'b0;
+            x_go      <= x_rd;
+            irq_set   <= 2'b00;
+            ctl       <= 1'b0;
+            dbg_cmd   <= {NUM_SM{1'b0}};
+            ev_ack    <= 1'b0;
+            clean     <= 1'b0;
+            denied    <= 1'b0;
+            bad_frame <= 1'b0;
+            if (!selected) begin
+                x_over <= 1'b0;
+                // byte_idx, bit_cnt still hold what this transaction had, for one clock
+                if (((byte_idx != 3'd0) && is_x) && (!x_known || x_over || (bit_cnt != 3'd0) || (byte_idx != x_last + 3'd1)))
+                    bad_frame <= 1'b1;
+            end else if (byte_done) begin
+                if (is_x && (byte_idx > x_last)) x_over <= 1'b1;
+                if ((byte_idx == 3'd1) && (cmd == 8'h09)) clean <= ((rx_byte & 8'hE3) == 8'hE3);
+                if ((byte_idx == 3'd1) && (cmd == 8'h10)) begin
+                    x_addr <= {8'hC0, rx_byte};
+                    x_rd   <= 1'b1;
+                end
+                if ((byte_idx == 3'd2) && (cmd == 8'h12)) begin
+                    x_addr <= {b1, rx_byte};
+                    x_rd   <= 1'b1;
+                end
+                if ((byte_idx == 3'd4) && (cmd == 8'h11)) begin
+                    x_addr <= {b1, b2};
+                    x_data <= {b3, rx_byte};
+                    x_we   <= 1'b1;
+                end
+                if ((byte_idx == 3'd1) && (cmd == 8'h13)) irq_set <= rx_byte[1:0];
+                if ((byte_idx == 3'd1) && (cmd == 8'h14)) begin
+                    x_op <= rx_byte;
+                    ctl  <= 1'b1;
+                end
+                if ((byte_idx == 3'd2) && (cmd == 8'h15)) begin
+                    x_op    <= rx_byte;
+                    dbg_cmd <= b1_onehot;
+                end
+                if ((byte_idx == 3'd2) && (cmd == 8'h16)) begin
+                    x_data <= {b1, rx_byte};
+                    ev_ack <= 1'b1;
+                end
+                if (((cmd == 8'h05) || (cmd == 8'h0B)) && (byte_idx == 3'd1)) denied <= |(rd_sm_onehot & rx_block);
+                if (((cmd == 8'h04) && (byte_idx == 3'd3)) || ((cmd == 8'h0C) && (byte_idx >= 3'd2) && wr_lo))
+                    denied <= |(b1_onehot & tx_block);
+            end
+        end
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -285,6 +391,11 @@ module spi_host #(
                 tx_next <= (cmd == 8'h0E) ? rb_mem_word[15:8] : rb_reg_word[15:8];
                 rd_lo   <= (cmd == 8'h0E) ? rb_mem_word[7:0]  : rb_reg_word[7:0];
                 wr_addr <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
+            end
+
+            if (x_go) begin                         // commands 10, 12
+                tx_next <= x_word[15:8];
+                rd_lo   <= x_word[7:0];
             end
 
             if (!selected) begin
@@ -363,7 +474,7 @@ module spi_host #(
                         end
                         3'd2: begin
                             b2 <= rx_byte;
-                            if ((cmd == 8'h05) || (cmd == 8'h08)) tx_next <= rd_lo;
+                            if ((cmd == 8'h05) || (cmd == 8'h08) || (cmd == 8'h10)) tx_next <= rd_lo;
                         end
                         3'd3: begin
                             b3 <= rx_byte;
@@ -377,6 +488,7 @@ module spi_host #(
                                     txq_push <= b1_onehot;
                                     txq_data <= {b2, rx_byte};
                                 end
+                                8'h12: tx_next <= rd_lo;
                                 default: ;
                             endcase
                         end

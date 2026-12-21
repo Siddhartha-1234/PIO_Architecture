@@ -1,0 +1,10 @@
+# The two-instruction SPI controller of v2.1: SCK by side-set, words by autopull and autopush. No V3 blocks.
+target v21
+pin MOSI 9 out
+pin SCK 10 out
+pin MISO 16 in
+program sm0 clkdiv=2 out=MOSI in=MISO side=SCK autopull=16 autopush=16 out_shift=left in_shift=left
+start:
+    out pins 1 side 0
+    in pins 1 side 1
+.end

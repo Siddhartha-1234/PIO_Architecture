@@ -7,7 +7,17 @@ The basic engine for the Jane Street Protocol Emulator ASIC entry (Tiny Tapeout,
 - `docs/CODE_EXPLAINED.md` explains every file and every block of code.
 - `docs/info.md` is the Tiny Tapeout datasheet page.
 
-Status (20 Dec 2026): **version 2.1** (simulation and a clean local layout, see docs/flow_runs.md; no FPGA run yet): fast writes, read-back of programs
+Version 3 (`docs/v3.md`) adds hardware that moves data by itself: timers, shifters, logic tables, word matching, deadlines, input filters, edge
+capture, a queue route and a debugger. Everything is off after a reset, and then the chip behaves as version 2.1.
+
+- `spec/abi.yaml`: the interface as data. `targets/`: the chip variants.
+- `tools/v3c/`: the compiler from a protocol description to a chip image (`docs/v3c.md`). `runtime/`: the loader. `examples/`: descriptions.
+- `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
+- `docs/verification.md`: what was checked, how, and what was not.
+
+**Status of version 3: @@STATUS@@**
+
+Before: **version 2.1** (20 Dec 2026) (simulation and a clean local layout, see docs/flow_runs.md; no FPGA run yet): fast writes, read-back of programs
 and registers, reset synchroniser, side-set, autopull, and a bus check for CAN. Everything new is off after a reset.
 The RTL tests pass 49/49, including `test_random.py`: random programs compared with a Python model in every clock.
 Local harden of 2.1 on 20 Dec (8x4, 48 MHz): 29,298 standard cells, 40.3 % utilisation, setup slack +6.65 ns (slow corner),

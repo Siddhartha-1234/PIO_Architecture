@@ -94,6 +94,12 @@ module pio_sm (
     output wire [15:0] cnt_o,       // {000, bits in ISR, 000, bits shifted out of OSR}
     output wire [1:0]  busy_o,      // {waiting or in a delay, the next word is the constant of an LDI}
 
+    // Debugger (version 3)
+    output wire        fresh,       // the instruction at PC has not started: nothing of it is done yet
+    output wire        slot,        // an instruction would run in this clock
+    input  wire        dbg_stop,    // ... but it must not
+    input  wire        freeze,      // the clock of this state machine stands still (the other one is being debugged)
+
     // Configuration write port (from the SPI host interface)
     input  wire        cfg_we,
     input  wire [3:0]  cfg_sel,
@@ -175,8 +181,10 @@ module pio_sm (
     // ------------------------------------------------------------------
     // Clock divider and the execute strobe
     // ------------------------------------------------------------------
-    wire tick = en && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
-    wire exec = tick && (delay_cnt == 5'd0) && !halted;   // run the instruction at PC now
+    wire tick = en && !freeze && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
+    assign fresh = !waiting && !imm && !irq_waiting && !ln_loaded && (ln_cnt == 5'd0);
+    assign slot  = tick && (delay_cnt == 5'd0) && !halted;
+    wire exec = slot && !dbg_stop;   // run the instruction at PC now
 
     // ------------------------------------------------------------------
     // Instruction fields
@@ -822,8 +830,8 @@ module pio_sm (
             pull_thr    <= 5'd0;
         end else begin
             // Clock divider
-            if (!en || tick) div_cnt <= 16'd0;
-            else             div_cnt <= div_cnt + 16'd1;
+            if (!en || tick)  div_cnt <= 16'd0;
+            else if (!freeze) div_cnt <= div_cnt + 16'd1;
 
             // Delay countdown, or run the instruction
             if (tick && delay_cnt != 5'd0) begin

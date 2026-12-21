@@ -24,6 +24,20 @@ project:
     - "pio_line.v"
     - "pio_pins.v"
     - "fifo.v"
+    - "v3_core.v"
+    - "v3_config.v"
+    - "pin_filter.v"
+    - "event_bank.v"
+    - "fifo_route.v"
+    - "irq_service.v"
+    - "debug_ctrl.v"
+    - "flex_timer.v"
+    - "flex_shifter.v"
+    - "flex_lut.v"
+    - "trigger_mux.v"
+    - "match.v"
+    - "deadline.v"
+    - "pin_owner.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).

@@ -23,6 +23,9 @@ jobs:
         shell: bash
         run: pip install -r test/requirements.txt
 
+      - name: Test the compiler
+        run: python tools/test_v3c.py
+
       - name: Run tests
         run: |
           cd test

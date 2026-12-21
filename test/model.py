@@ -162,6 +162,7 @@ class StateMachine:
         self.line = Line()
         self.txq, self.rxq = Queue(), Queue()
         self.start = 0
+        self.frozen = False                                  # version 3: stopped together with the other machine
         self.default_settings()
         self.reset()
 
@@ -213,7 +214,7 @@ class StateMachine:
 
     def restart(self):
         self.delay = self.div = self.waited = self.ln_cnt = 0
-        self.irq_waiting = self.ln_loaded = self.imm = self.halted = False
+        self.irq_waiting = self.ln_loaded = self.imm = self.halted = self.waiting = False
         self.err = 0
 
     def reset(self):
@@ -230,8 +231,8 @@ class StateMachine:
         self.fx = {"pins": {}, "dirs": {}, "set": 0, "clr": 0, "push": None, "pop": False}
         self.pins, self.flags, self.do, self.served, self.side = pins, flags, {}, 0, None
         line_on = on and not self.halted
-        tick = on and (self.clkdiv <= 1 or self.div == self.clkdiv - 1)
-        self.div = 0 if not on or tick else (self.div + 1) & M16
+        tick = on and not self.frozen and (self.clkdiv <= 1 or self.div == self.clkdiv - 1)
+        self.div = 0 if not on or tick else self.div if self.frozen else (self.div + 1) & M16
         if tick and self.delay:
             self.delay -= 1
         elif tick and not self.halted:
@@ -255,6 +256,7 @@ class StateMachine:
             self.fx[where][(base + i) & 31] = value >> i & 1 if i < 16 else 0
 
     def execute(self):
+        self.waiting = False
         word = self.mem[self.pc]
         if self.imm:                                         # second word of LDI: data
             self.imm = False
@@ -284,6 +286,7 @@ class StateMachine:
                 result = ERR_TIMEOUT
             else:
                 self.waited = (self.waited + 1) & M16 if timed else 0
+                self.waiting = True
                 return
         self.waited = 0
         if isinstance(result, int):                          # an error: the instruction does not finish

@@ -32,6 +32,16 @@ module pio_pins #(
 
     // Pin values for the state machines to read
     output wire [31:0]          pins_in,
+    // Version 3: input filter, pins that belong to the timers and shifters
+    input  wire                 flt_on,
+    input  wire [38:0]          flt_len,
+    output wire [12:0]          view,      // the inputs as the engine sees them
+    output wire [12:0]          view_old,  // one clock older
+    input  wire [14:0]          own,
+    input  wire [14:0]          own_out,
+    input  wire [7:0]           own_oe,
+    input  wire                 release_,  // abort: let go of the owned pins 0-7 now
+
     output wire [12:0]          pins_chg,  // inputs that changed in this cycle: [7:0] pins 0-7, [12:8] pins 15-19
 
     // Tiny Tapeout pins
@@ -52,10 +62,15 @@ module pio_pins #(
         nx_out = {12'd0, pin_out};
         nx_dir = {12'd0, pin_dir};
         for (s = 0; s < NUM_SM; s = s + 1) begin
+            // (an owned pin takes no writes of the state machines: see below)
             nx_out = (nx_out & ~pin_mask[s*32 +: 32]) | (pin_val[s*32 +: 32] & pin_mask[s*32 +: 32]);
             nx_dir = (nx_dir & ~dir_mask[s*32 +: 32]) | (dir_val[s*32 +: 32] & dir_mask[s*32 +: 32]);
         end
     end
+
+    // Owned pins follow the timers and shifters. The register keeps the last level when the ownership ends
+    wire [14:0] ds_out = (nx_out[14:0] & ~own) | (own_out & own);
+    wire [7:0]  ds_dir = (nx_dir[7:0] & ~own[7:0]) | (own_oe & own[7:0] & {8{!release_}});
 
     // Input synchroniser: uio[7:0] and ui[7:3]
     reg [12:0] sync1, sync2, sync3;
@@ -68,19 +83,29 @@ module pio_pins #(
             sync2   <= 13'd0;
             sync3   <= 13'd0;
         end else begin
-            pin_out <= clr ? 20'd0 : nx_out[19:0];
-            pin_dir <= clr ? 20'd0 : nx_dir[19:0];
+            pin_out <= clr ? 20'd0 : {nx_out[19:15], ds_out};
+            pin_dir <= clr ? 20'd0 : {nx_dir[19:8], ds_dir};
             sync1   <= {ui_hi, uio_in};
             sync2   <= sync1;
-            sync3   <= sync2;
+            sync3   <= view;
         end
     end
 
     // What the state machines read:
     //   0..7 = uio pads, 8..14 = our own uo outputs, 15..19 = ui[3..7], 20..31 = 0
-    assign pins_in = {12'd0, sync2[12:8], pin_out[14:8], sync2[7:0]};
+    // (sync2 may pass through the glitch filter on its way)
+    pin_filter u_flt (
+        .clk   (clk),
+        .rst_n (rst_n),
+        .on    (flt_on),
+        .len   (flt_len),
+        .raw   (sync2),
+        .view  (view)
+    );
 
-    assign pins_chg = sync2 ^ sync3;
+    assign pins_in  = {12'd0, view[12:8], pin_out[14:8], view[7:0]};
+    assign view_old = sync3;
+    assign pins_chg = view ^ sync3;
 
     assign uo_pins = pin_out[14:8];
     assign uio_out = pin_out[7:0];

@@ -105,6 +105,17 @@ module tb ();
       user_project.g_sm[1].u_sm.u_line.crc};
   wire [31:0] probe_rx    = user_project.rxq_dout;
   wire [1:0]  probe_flags = user_project.irq_flags;
+  // For test_random_v3.py: what the V3 blocks hold (list of the fields there)
+  wire [31:0] probe_dbg = {
+      user_project.u_v3.g_dbg[1].u_dbg.state, user_project.u_v3.g_dbg[1].u_dbg.why,
+      user_project.u_v3.g_dbg[0].u_dbg.state, user_project.u_v3.g_dbg[0].u_dbg.why, 24'd0};
+  wire [135:0] probe_v3 = {
+      user_project.u_v3.live, user_project.u_v3.armed, user_project.u_v3.ending, user_project.u_v3.attn,
+      user_project.u_v3.u_cfg.result,
+      user_project.u_v3.events, user_project.u_v3.over, user_project.u_v3.moves, user_project.u_v3.dropped,
+      user_project.u_v3.missed, user_project.u_v3.ddl_missed, user_project.u_v3.lut_state,
+      user_project.u_v3.t_busy, user_project.u_v3.sh_busy, user_project.u_v3.cap_new, user_project.u_v3.cap_lost,
+      user_project.u_v3.ddl_due, probe_dbg[31:24]};
 `endif
 
 endmodule

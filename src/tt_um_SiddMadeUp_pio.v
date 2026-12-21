@@ -93,6 +93,29 @@ module tt_um_SiddMadeUp_pio (
     wire miso;
     wire [6:0] uo_pins;
 
+    // Version 3
+`ifdef V3_NO_FABRIC
+    localparam FABRIC = 0;      // stage B1: filters, events, route, debugger, attention
+`else
+    localparam FABRIC = 1;      // stage B2: also timers, shifters, logic, match, deadline
+`endif
+    wire                 x_we, x_rd, x_ctl, x_ack, x_clean, x_denied, x_badframe, x_attn;
+    wire [15:0]          x_addr, x_data, x_word;
+    wire [7:0]           x_op;
+    wire [NUM_SM-1:0]    x_dbg, x_rev, tx_block, rx_block;
+    wire [1:0]           host_irq_set, v3_irq_set;
+    wire [NUM_SM-1:0]    sm_fresh, sm_slot, dbg_stop, dbg_halted, sm_freeze;
+    wire [NUM_SM-1:0]    rt_tx_push, rt_rx_pop, rt_tx_clr, rt_rx_clr;
+    wire [NUM_SM-1:0]    sh_tx_own, sh_tx_pop, sh_rx_own, sh_rx_push;
+    wire [31:0]          sh_rx_word;
+    wire [NUM_SM-1:0]    q_tx_push, q_tx_pop, q_rx_push, q_rx_pop, q_tx_clr, q_rx_clr;
+    wire [NUM_SM*16-1:0] q_tx_din, q_rx_din;
+    wire [12:0]          view, view_old;
+    wire                 flt_on, own_release;
+    wire [38:0]          flt_len;
+    wire [14:0]          own, own_out;
+    wire [7:0]           own_oe;
+
     // ------------------------------------------------------------------
     // Status byte for SPI command 06
     //   bit 0 SM0 TX queue full    bit 1 SM0 has received data
@@ -101,8 +124,10 @@ module tt_um_SiddMadeUp_pio (
     //   bit 6 SM0 stopped or error bit 7 SM1 stopped or error (details: command 08)
     // ------------------------------------------------------------------
     wire [7:0] status = {|err_byte[15:14], |err_byte[7:6], irq_flags,
-                         ~rxq_empty[1], txq_full[1],
-                         ~rxq_empty[0], txq_full[0]};
+                         ~rxq_empty[1] & ~rx_block[1], txq_full[1] | tx_block[1],
+                         ~rxq_empty[0] & ~rx_block[0], txq_full[0] | tx_block[0]};
+
+    // (a queue end that a V3 route or the debugger has taken looks full or empty to the host)
 
     // ------------------------------------------------------------------
     // SPI host interface
@@ -139,7 +164,25 @@ module tt_um_SiddMadeUp_pio (
         .run_mask  (run_mask),
         .txq_push  (host_txq_push),
         .txq_data  (host_txq_data),
-        .irq_clr   (host_irq_clr)
+        .irq_clr   (host_irq_clr),
+        .attn      (x_attn),
+        .rev       (x_rev),
+        .tx_block  (tx_block),
+        .rx_block  (rx_block),
+        .dbg_halted (dbg_halted),
+        .x_we      (x_we),
+        .x_rd      (x_rd),
+        .x_addr    (x_addr),
+        .x_data    (x_data),
+        .x_word    (x_word),
+        .irq_set   (host_irq_set),
+        .ctl       (x_ctl),
+        .dbg_cmd   (x_dbg),
+        .x_op      (x_op),
+        .ev_ack    (x_ack),
+        .clean     (x_clean),
+        .denied    (x_denied),
+        .bad_frame (x_badframe)
     );
 
     // ------------------------------------------------------------------
@@ -192,13 +235,24 @@ module tt_um_SiddMadeUp_pio (
 
             assign err_byte[s*8 +: 8] = {sm_halted[s], |sm_err[s*5 +: 5], 1'b0, sm_err[s*5 +: 5]};
 
+            // Who uses the queue ends is fixed while V3 is committed. Without V3: host -> TX -> state machine -> RX -> host.
+            // A state machine whose queue end belongs to a shifter sees an empty TX or a full RX queue, and waits.
+            assign q_tx_push[s] = tx_block[s] ? rt_tx_push[s] : host_txq_push[s];
+            assign q_tx_din[s*16 +: 16] = tx_block[s] ? rxq_dout[(1-s)*16 +: 16] : host_txq_data;
+            assign q_tx_pop[s]  = sh_tx_own[s] ? sh_tx_pop[s] : txq_pop[s];
+            assign q_rx_push[s] = sh_rx_own[s] ? sh_rx_push[s] : rxq_push[s];
+            assign q_rx_din[s*16 +: 16] = sh_rx_own[s] ? sh_rx_word[s*16 +: 16] : rxq_din[s*16 +: 16];
+            assign q_rx_pop[s]  = rt_rx_pop[s] | (host_rxq_pop[s] & ~rx_block[s]);
+            assign q_tx_clr[s]  = rst_sm[s] | rst_q[s] | rt_tx_clr[s];
+            assign q_rx_clr[s]  = rst_sm[s] | rst_q[s] | rt_rx_clr[s];
+
             fifo #(.W(16), .DEPTH_LOG2(3)) u_txq (
                 .clk   (clk),
                 .rst_n (rst_i_n),
-                .clr   (rst_sm[s] | rst_q[s]),
-                .push  (host_txq_push[s]),
-                .din   (host_txq_data),
-                .pop   (txq_pop[s]),
+                .clr   (q_tx_clr[s]),
+                .push  (q_tx_push[s]),
+                .din   (q_tx_din[s*16 +: 16]),
+                .pop   (q_tx_pop[s]),
                 .dout  (txq_dout[s*16 +: 16]),
                 .empty (txq_empty[s]),
                 .full  (txq_full[s]),
@@ -208,10 +262,10 @@ module tt_um_SiddMadeUp_pio (
             fifo #(.W(16), .DEPTH_LOG2(3)) u_rxq (
                 .clk   (clk),
                 .rst_n (rst_i_n),
-                .clr   (rst_sm[s] | rst_q[s]),
-                .push  (rxq_push[s]),
-                .din   (rxq_din[s*16 +: 16]),
-                .pop   (host_rxq_pop[s]),
+                .clr   (q_rx_clr[s]),
+                .push  (q_rx_push[s]),
+                .din   (q_rx_din[s*16 +: 16]),
+                .pop   (q_rx_pop[s]),
                 .dout  (rxq_dout[s*16 +: 16]),
                 .empty (rxq_empty[s]),
                 .full  (rxq_full[s]),
@@ -235,11 +289,11 @@ module tt_um_SiddMadeUp_pio (
                 .dir_mask  (sm_dir_mask[s*32 +: 32]),
                 .dir_val   (sm_dir_val[s*32 +: 32]),
                 .txq_data  (txq_dout[s*16 +: 16]),
-                .txq_empty (txq_empty[s]),
-                .txq_full  (txq_full[s]),
+                .txq_empty (txq_empty[s] | sh_tx_own[s]),
+                .txq_full  (txq_full[s] & ~sh_tx_own[s]),
                 .txq_pop   (txq_pop[s]),
                 .rxq_data  (rxq_din[s*16 +: 16]),
-                .rxq_full  (rxq_full[s]),
+                .rxq_full  (rxq_full[s] | sh_rx_own[s]),
                 .rxq_push  (rxq_push[s]),
                 .irq_flags (irq_flags),
                 .irq_set   (sm_irq_set[s*2 +: 2]),
@@ -251,6 +305,10 @@ module tt_um_SiddMadeUp_pio (
                 .crc_o     (sm_crc[s*16 +: 16]),
                 .cnt_o     (sm_cnt[s*16 +: 16]),
                 .busy_o    (sm_busy[s*2 +: 2]),
+                .fresh     (sm_fresh[s]),
+                .slot      (sm_slot[s]),
+                .dbg_stop  (dbg_stop[s]),
+                .freeze    (sm_freeze[s]),
                 .cfg_we    (cfg_we[s]),
                 .cfg_sel   (cfg_sel),
                 .cfg_data  (cfg_data)
@@ -265,7 +323,7 @@ module tt_um_SiddMadeUp_pio (
     reg [1:0] irq_set_any, irq_clr_any;
     integer   k;
     always @(*) begin
-        irq_set_any = 2'b00;
+        irq_set_any = host_irq_set | v3_irq_set;
         irq_clr_any = host_irq_clr;
         for (k = 0; k < NUM_SM; k = k + 1) begin
             irq_set_any = irq_set_any | sm_irq_set[k*2 +: 2];
@@ -277,6 +335,28 @@ module tt_um_SiddMadeUp_pio (
         if (!rst_i_n) irq_flags <= 2'b00;
         else        irq_flags <= (irq_flags & ~irq_clr_any) | irq_set_any;
     end
+
+    // ------------------------------------------------------------------
+    // Version 3: settings, events, routes, timers, shifters, debugger
+    // ------------------------------------------------------------------
+    v3_core #(.FABRIC(FABRIC)) u_v3 (
+        .clk (clk), .rst_n (rst_i_n),
+        .clean (x_clean), .x_we (x_we), .x_rd (x_rd), .x_addr (x_addr), .x_data (x_data), .x_word (x_word),
+        .ctl (x_ctl), .x_op (x_op), .dbg_cmd (x_dbg), .ev_ack (x_ack), .denied (x_denied), .bad_frame (x_badframe),
+        .attn (x_attn), .rev (x_rev), .tx_block (tx_block), .rx_block (rx_block),
+        .run (run_mask[1:0]), .sm_rst (rst_sm), .sm_halted (sm_halted), .sm_pc (sm_pc), .sm_fresh (sm_fresh),
+        .sm_slot (sm_slot), .sm_wait ({sm_busy[3], sm_busy[1]}), .sm_err (err_byte),
+        .dbg_stop (dbg_stop), .dbg_halted (dbg_halted), .sm_freeze (sm_freeze),
+        .sm_writes (sm_pin_mask[14:0] | sm_pin_mask[46:32] | {7'd0, sm_dir_mask[7:0] | sm_dir_mask[39:32]}),
+        .txq_data (txq_dout), .txq_empty (txq_empty), .txq_full (txq_full), .txq_level (txq_level),
+        .rxq_empty (rxq_empty), .rxq_full (rxq_full), .rxq_level (rxq_level),
+        .q_clr (rst_sm | rst_q), .rx_accept (q_rx_push & ~rxq_full), .rx_word (q_rx_din),
+        .rt_tx_push (rt_tx_push), .rt_rx_pop (rt_rx_pop), .rt_tx_clr (rt_tx_clr), .rt_rx_clr (rt_rx_clr),
+        .sh_tx_own (sh_tx_own), .sh_tx_pop (sh_tx_pop), .sh_rx_own (sh_rx_own), .sh_rx_push (sh_rx_push),
+        .sh_rx_word (sh_rx_word), .irq_flags (irq_flags), .irq_set (v3_irq_set),
+        .pins_in (pins_in), .view (view), .view_old (view_old), .flt_on (flt_on), .flt_len (flt_len),
+        .own (own), .own_out (own_out), .own_oe (own_oe), .own_release (own_release)
+    );
 
     // ------------------------------------------------------------------
     // Pin unit
@@ -291,6 +371,14 @@ module tt_um_SiddMadeUp_pio (
         .dir_val  (sm_dir_val),
         .pins_in  (pins_in),
         .pins_chg (pins_chg),
+        .flt_on   (flt_on),
+        .flt_len  (flt_len),
+        .view     (view),
+        .view_old (view_old),
+        .own      (own),
+        .own_out  (own_out),
+        .own_oe   (own_oe),
+        .release_ (own_release),
         .ui_hi    (ui_in[7:3]),
         .uio_in   (uio_in),
         .uo_pins  (uo_pins),

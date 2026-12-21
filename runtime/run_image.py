@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Load a compiled image over the ESP32 bridge.
+
+    python runtime/run_image.py out/spi_a5.image.json --port COM18 --lab path/to/proto_lab/lab --push 1:A5,71 --read 1
+    ... --dry-run            print the SPI transactions, no hardware
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "tools")]
+import loader                                                # noqa: E402
+from v3c.pack import intact                                  # noqa: E402
+
+
+class DryChip:
+    """Answers as a healthy chip would, so that the whole sequence can be shown without one."""
+
+    def __init__(self, img):
+        self.img, self.v3, self.mem, self.state = img, {}, {}, 0
+
+    def __call__(self, f):
+        print(" ".join(f"{b:02X}" for b in f))
+        a, cmd = [0] * len(f), f[0]
+        word = None
+        if cmd == 0x0A:
+            a[1] = self.img["version"]
+        elif cmd == 0x10:
+            word = {0: 0x0300, 9: self.img["clock_hz"] // 1000, 10: 1, 12: self.img["profile"]}.get(f[1], 0)
+            a[2:4] = [word >> 8, word & 255]
+        elif cmd == 0x11:
+            self.v3[f[1] << 8 | f[2]] = f[3] << 8 | f[4]
+        elif cmd == 0x12:
+            at = f[1] << 8 | f[2]
+            word = self.state if at == 0x8000 else self.v3.get(at, 0)
+            a[3:5] = [word >> 8, word & 255]
+        elif cmd == 0x14:
+            self.state = {1: 1, 2: 3}.get(f[1], 0)
+        elif cmd == 0x0D:
+            self.mem.update({f[1] + i: f[2 + 2 * i:4 + 2 * i] for i in range(len(f) // 2 - 1)})
+        elif cmd == 0x0E:
+            for i in range(len(f) // 2 - 1):
+                a[2 + 2 * i:4 + 2 * i] = self.mem.get(f[1] + i, [0, 0])
+        elif cmd == 0x0C:
+            a = [8] * len(f)
+        return a
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("image")
+    ap.add_argument("--port")
+    ap.add_argument("--lab", default=os.path.join(HERE, "..", "..", "FPGA_V3", "proto_lab", "lab"), help="folder with bridge.py")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--push", action="append", default=[], metavar="QUEUE:HEX,HEX", help="words to send before the start")
+    ap.add_argument("--read", type=int, action="append", default=[], metavar="QUEUE", help="read this queue at the end")
+    ap.add_argument("--wait", type=float, default=0.2, help="seconds to run")
+    o = ap.parse_args()
+    img = json.load(open(o.image, encoding="utf-8"))
+    if not intact(img):
+        return "the image file is damaged (its digest does not fit)"
+    if o.dry_run:
+        xfer = DryChip(img)
+    else:
+        if not o.port:
+            return "give --port, or --dry-run"
+        sys.path.insert(0, o.lab)
+        from bridge import Bridge
+        xfer = Bridge(o.port).xfer
+    preload = {int(q): [int(w, 16) for w in ws.split(",")] for q, ws in (p.split(":") for p in o.push)}
+    try:
+        old = loader.run_sync(loader.bring_up(img, preload), xfer)
+        print("state before the load:", {k: v for k, v in old.items() if v and not k.startswith("reg")})
+        time.sleep(0 if o.dry_run else o.wait)
+        for q in o.read:
+            print(f"RX{q}:", " ".join(f"{w:04X}" for w in loader.run_sync(loader.read(q), xfer)))
+        end = loader.run_sync(loader.finish(img), xfer)
+        print("state at the end:", {k: v for k, v in end.items() if v and not k.startswith("reg")})
+    except loader.LoadError as e:
+        return f"{e}\nevidence: {e.evidence}"
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,641 @@
+{
+ "comment": "One description of the V3 interface. JSON is also valid YAML. tests/test_abi.py compares it with the chip.",
+ "abi": "3.0",
+ "version": 48,
+ "map_revision": 1,
+ "commands": {
+  "load_word": 1,
+  "setting": 2,
+  "run": 3,
+  "push": 4,
+  "read": 5,
+  "status": 6,
+  "clear_irq": 7,
+  "error": 8,
+  "reset": 9,
+  "version": 10,
+  "fast_read": 11,
+  "fast_push": 12,
+  "fast_load": 13,
+  "read_program": 14,
+  "read_registers": 15,
+  "capability": 16,
+  "v3_write": 17,
+  "v3_read": 18,
+  "set_irq": 19,
+  "control": 20,
+  "debug": 21,
+  "clear_events": 22
+ },
+ "control": {
+  "disarm": 0,
+  "commit": 1,
+  "arm": 2,
+  "abort": 3,
+  "clear": 4
+ },
+ "debug": {
+  "halt": 0,
+  "step": 1,
+  "continue": 2,
+  "snapshot": 3
+ },
+ "results": [
+  "ok",
+  "locked or a state machine runs",
+  "no such address",
+  "wrong order of commands",
+  "two owners for one pin or queue",
+  "value not possible",
+  "pin cannot be an output",
+  "disarm waits for the end"
+ ],
+ "capability": [
+  "abi",
+  "machines",
+  "words",
+  "queue",
+  "timers_shifters",
+  "tables",
+  "inputs",
+  "features_lo",
+  "features_hi",
+  "khz",
+  "map_revision",
+  "shifter_width",
+  "profile"
+ ],
+ "events": {
+  "edge0": 0,
+  "edge_overrun": 8,
+  "match0": 9,
+  "match1": 10,
+  "deadline_missed": 11,
+  "owner_fault": 12,
+  "shifter_fault": 13,
+  "queue_conflict": 14,
+  "frame_error": 15
+ },
+ "triggers": {
+  "never": 0,
+  "ready": 1,
+  "deadline": 2,
+  "other_done": 3,
+  "state0": 4,
+  "state1": 5,
+  "state2": 6,
+  "state3": 7,
+  "edge0": 8,
+  "edge1": 9,
+  "edge2": 10,
+  "edge3": 11,
+  "edge4": 12,
+  "edge5": 13,
+  "edge6": 14,
+  "edge7": 15
+ },
+ "lut_sources": {
+  "zero": 0,
+  "one": 1,
+  "state0": 2,
+  "state1": 3,
+  "state2": 4,
+  "state3": 5,
+  "tx0_word": 6,
+  "tx1_word": 7,
+  "rx0_space": 8,
+  "rx1_space": 9,
+  "timer0_busy": 10,
+  "timer1_busy": 11,
+  "match0": 12,
+  "match1": 13,
+  "deadline": 14,
+  "irq0": 15,
+  "irq1": 16,
+  "timer0_done": 17,
+  "timer1_done": 18,
+  "shifter0_done": 19,
+  "shifter1_done": 20,
+  "sm0_stopped": 21,
+  "sm1_stopped": 22,
+  "rx0_word": 23,
+  "edge0": 24,
+  "edge1": 25,
+  "edge2": 26,
+  "edge3": 27,
+  "edge4": 28,
+  "edge5": 29,
+  "edge6": 30,
+  "edge7": 31
+ },
+ "registers": [
+  {
+   "addr": 0,
+   "name": "enable",
+   "mask": 1,
+   "block": "global"
+  },
+  {
+   "addr": 1,
+   "name": "route",
+   "mask": 3,
+   "block": "route"
+  },
+  {
+   "addr": 2,
+   "name": "attention",
+   "mask": 65535,
+   "block": "attention"
+  },
+  {
+   "addr": 3,
+   "name": "reversal",
+   "mask": 3,
+   "block": "global"
+  },
+  {
+   "addr": 16,
+   "name": "filter_pin0",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 17,
+   "name": "filter_pin1",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 18,
+   "name": "filter_pin2",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 19,
+   "name": "filter_pin3",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 20,
+   "name": "filter_pin4",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 21,
+   "name": "filter_pin5",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 22,
+   "name": "filter_pin6",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 23,
+   "name": "filter_pin7",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 24,
+   "name": "filter_pin15",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 25,
+   "name": "filter_pin16",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 26,
+   "name": "filter_pin17",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 27,
+   "name": "filter_pin18",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 28,
+   "name": "filter_pin19",
+   "mask": 7,
+   "block": "filter"
+  },
+  {
+   "addr": 32,
+   "name": "edge0",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 33,
+   "name": "edge1",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 34,
+   "name": "edge2",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 35,
+   "name": "edge3",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 36,
+   "name": "edge4",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 37,
+   "name": "edge5",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 38,
+   "name": "edge6",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 39,
+   "name": "edge7",
+   "mask": 127,
+   "block": "edge"
+  },
+  {
+   "addr": 256,
+   "name": "timer0_mode",
+   "mask": 7,
+   "block": "timer"
+  },
+  {
+   "addr": 257,
+   "name": "timer0_half",
+   "mask": 65535,
+   "block": "timer"
+  },
+  {
+   "addr": 258,
+   "name": "timer0_toggles",
+   "mask": 65535,
+   "block": "timer"
+  },
+  {
+   "addr": 259,
+   "name": "timer0_clk_pin",
+   "mask": 31,
+   "block": "timer"
+  },
+  {
+   "addr": 260,
+   "name": "timer0_sel_pin",
+   "mask": 31,
+   "block": "timer"
+  },
+  {
+   "addr": 261,
+   "name": "timer0_lead",
+   "mask": 255,
+   "block": "timer"
+  },
+  {
+   "addr": 262,
+   "name": "timer0_hold",
+   "mask": 255,
+   "block": "timer"
+  },
+  {
+   "addr": 263,
+   "name": "timer0_trigger",
+   "mask": 15,
+   "block": "timer"
+  },
+  {
+   "addr": 264,
+   "name": "timer0_flags",
+   "mask": 7,
+   "block": "timer"
+  },
+  {
+   "addr": 272,
+   "name": "timer1_mode",
+   "mask": 7,
+   "block": "timer"
+  },
+  {
+   "addr": 273,
+   "name": "timer1_half",
+   "mask": 65535,
+   "block": "timer"
+  },
+  {
+   "addr": 274,
+   "name": "timer1_toggles",
+   "mask": 65535,
+   "block": "timer"
+  },
+  {
+   "addr": 275,
+   "name": "timer1_clk_pin",
+   "mask": 31,
+   "block": "timer"
+  },
+  {
+   "addr": 276,
+   "name": "timer1_sel_pin",
+   "mask": 31,
+   "block": "timer"
+  },
+  {
+   "addr": 277,
+   "name": "timer1_lead",
+   "mask": 255,
+   "block": "timer"
+  },
+  {
+   "addr": 278,
+   "name": "timer1_hold",
+   "mask": 255,
+   "block": "timer"
+  },
+  {
+   "addr": 279,
+   "name": "timer1_trigger",
+   "mask": 15,
+   "block": "timer"
+  },
+  {
+   "addr": 280,
+   "name": "timer1_flags",
+   "mask": 7,
+   "block": "timer"
+  },
+  {
+   "addr": 512,
+   "name": "shifter0_role",
+   "mask": 3,
+   "block": "shifter"
+  },
+  {
+   "addr": 513,
+   "name": "shifter0_width",
+   "mask": 31,
+   "block": "shifter"
+  },
+  {
+   "addr": 514,
+   "name": "shifter0_pin",
+   "mask": 31,
+   "block": "shifter"
+  },
+  {
+   "addr": 515,
+   "name": "shifter0_clock",
+   "mask": 3,
+   "block": "shifter"
+  },
+  {
+   "addr": 516,
+   "name": "shifter0_queue",
+   "mask": 1,
+   "block": "shifter"
+  },
+  {
+   "addr": 517,
+   "name": "shifter0_order",
+   "mask": 7,
+   "block": "shifter"
+  },
+  {
+   "addr": 528,
+   "name": "shifter1_role",
+   "mask": 3,
+   "block": "shifter"
+  },
+  {
+   "addr": 529,
+   "name": "shifter1_width",
+   "mask": 31,
+   "block": "shifter"
+  },
+  {
+   "addr": 530,
+   "name": "shifter1_pin",
+   "mask": 31,
+   "block": "shifter"
+  },
+  {
+   "addr": 531,
+   "name": "shifter1_clock",
+   "mask": 3,
+   "block": "shifter"
+  },
+  {
+   "addr": 532,
+   "name": "shifter1_queue",
+   "mask": 1,
+   "block": "shifter"
+  },
+  {
+   "addr": 533,
+   "name": "shifter1_order",
+   "mask": 7,
+   "block": "shifter"
+  },
+  {
+   "addr": 768,
+   "name": "lut0_in012",
+   "mask": 32767,
+   "block": "lut"
+  },
+  {
+   "addr": 769,
+   "name": "lut0_in3_ctl",
+   "mask": 2047,
+   "block": "lut"
+  },
+  {
+   "addr": 770,
+   "name": "lut0_truth",
+   "mask": 65535,
+   "block": "lut"
+  },
+  {
+   "addr": 772,
+   "name": "lut1_in012",
+   "mask": 32767,
+   "block": "lut"
+  },
+  {
+   "addr": 773,
+   "name": "lut1_in3_ctl",
+   "mask": 2047,
+   "block": "lut"
+  },
+  {
+   "addr": 774,
+   "name": "lut1_truth",
+   "mask": 65535,
+   "block": "lut"
+  },
+  {
+   "addr": 776,
+   "name": "lut2_in012",
+   "mask": 32767,
+   "block": "lut"
+  },
+  {
+   "addr": 777,
+   "name": "lut2_in3_ctl",
+   "mask": 2047,
+   "block": "lut"
+  },
+  {
+   "addr": 778,
+   "name": "lut2_truth",
+   "mask": 65535,
+   "block": "lut"
+  },
+  {
+   "addr": 780,
+   "name": "lut3_in012",
+   "mask": 32767,
+   "block": "lut"
+  },
+  {
+   "addr": 781,
+   "name": "lut3_in3_ctl",
+   "mask": 2047,
+   "block": "lut"
+  },
+  {
+   "addr": 782,
+   "name": "lut3_truth",
+   "mask": 65535,
+   "block": "lut"
+  },
+  {
+   "addr": 1024,
+   "name": "match0_value",
+   "mask": 65535,
+   "block": "match"
+  },
+  {
+   "addr": 1025,
+   "name": "match0_mask",
+   "mask": 65535,
+   "block": "match"
+  },
+  {
+   "addr": 1026,
+   "name": "match0_ctl",
+   "mask": 15,
+   "block": "match"
+  },
+  {
+   "addr": 1028,
+   "name": "match1_value",
+   "mask": 65535,
+   "block": "match"
+  },
+  {
+   "addr": 1029,
+   "name": "match1_mask",
+   "mask": 65535,
+   "block": "match"
+  },
+  {
+   "addr": 1030,
+   "name": "match1_ctl",
+   "mask": 15,
+   "block": "match"
+  },
+  {
+   "addr": 1040,
+   "name": "deadline_first_lo",
+   "mask": 65535,
+   "block": "deadline"
+  },
+  {
+   "addr": 1041,
+   "name": "deadline_first_hi",
+   "mask": 65535,
+   "block": "deadline"
+  },
+  {
+   "addr": 1042,
+   "name": "deadline_period_lo",
+   "mask": 65535,
+   "block": "deadline"
+  },
+  {
+   "addr": 1043,
+   "name": "deadline_period_hi",
+   "mask": 65535,
+   "block": "deadline"
+  },
+  {
+   "addr": 1044,
+   "name": "deadline_ctl",
+   "mask": 15,
+   "block": "deadline"
+  },
+  {
+   "addr": 1280,
+   "name": "break_sm0",
+   "mask": 32831,
+   "block": "debug"
+  },
+  {
+   "addr": 1281,
+   "name": "break_sm1",
+   "mask": 32831,
+   "block": "debug"
+  },
+  {
+   "addr": 1282,
+   "name": "debug_mode",
+   "mask": 3,
+   "block": "debug"
+  }
+ ],
+ "status": {
+  "state": 32768,
+  "result": 32769,
+  "fault_address": 32770,
+  "events": 32771,
+  "moves_lo": 32772,
+  "moves_hi": 32773,
+  "missed": 32774,
+  "time_lo": 32775,
+  "time_hi": 32776,
+  "deadline_due": 32777,
+  "timer_started": 32778,
+  "stamp0_lo": 32779,
+  "stamp0_hi": 32780,
+  "stamp1_lo": 32781,
+  "stamp1_hi": 32782,
+  "dropped": 32783,
+  "debug_sm0": 32784,
+  "debug_sm1": 32785,
+  "edges": 32786,
+  "owners": 32787
+ }
+}

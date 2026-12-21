@@ -1,0 +1,26 @@
+# Worked build B with checks: UART in (115200 8N1) -> SPI out. After the arm the host does nothing.
+target v3_compact
+clock 48MHz
+pin RX 15 in
+pin MOSI 8 out
+pin SCK 9 out
+pin CS 10 out
+route rx0 -> tx1
+spi_controller rate=1MHz sck=SCK cs=CS mosi=MOSI queue=1
+
+program sm0 baud=115200baud in=RX jmp_pin=RX
+start:
+    wait 0 pin 0 [2]        # start edge
+    jmp pin start           # high again in the middle of the start bit: a glitch
+    set x 7 [6]
+bits:
+    in pins 1               # 8 data bits, lowest first
+    jmp x-- bits [6]
+    jmp pin good            # centre of the stop bit
+    report 7                # framing error: say so, wait for the idle line, send nothing
+    wait 1 pin 0
+    jmp start
+good:
+    in null 8
+    push
+.end

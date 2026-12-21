@@ -6,7 +6,8 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = tt_um_SiddMadeUp_pio.v spi_host.v prog_mem.v pio_sm.v pio_line.v pio_pins.v fifo.v
+# The same list as in info.yaml, read from there so that they cannot differ
+PROJECT_SOURCES := $(shell sed -n 's/^ *- "\(.*\.v\)"/\1/p' $(SRC_DIR)/../info.yaml)
 
 ifneq ($(GATES),yes)
 
@@ -43,7 +44,9 @@ VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 
 # List test modules to run, separated by commas and without the .py suffix:
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random
+# The first four are the tests of version 2.1, unchanged except for the version number.
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout
+export V3_ROOT ?= $(PWD)/..
 
 # include cocotb's make rules to take care of the simulator setup
 include $(shell cocotb-config --makefiles)/Makefile.sim

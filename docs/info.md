@@ -15,6 +15,8 @@ change.
   a CRC of 1 to 16 bits. Every number in it is a setting. The unit knows no protocol.
 - Side-set (every instruction can also drive one pin) and autopull / autopush, so an SPI controller is two instructions.
 - Waits with a time limit, error codes, an error address, and a wait for a change on any of 13 input pins.
+- Version 3: two timers, two shifters, four logic tables, two match units, a deadline, input filters, edge capture, a queue route and a
+  debugger. They move data between pins and queues without a program, or together with one. All off after a reset. See `docs/v3.md`.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
 The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 48 MHz.
@@ -34,12 +36,13 @@ SPI commands (first byte after CS_n falls):
 | `07 mask` | Clear IRQ flags |
 | `08 sm 00 00` | Error report: {stopped, error, 0, code[4:0]}, then the program address |
 | `09 mask` | Reset: bits 0-1 = state machines, 2-3 = only their queues, 5 = also their settings, 6 = IRQ flags, 7 = release all pins |
-| `0A 00` | Version (21 hex) |
+| `0A 00` | Version (30 hex) |
 | `0B sm 00 ...` | Fast read: status, hi, lo, status, hi, lo, ... for as long as CS_n stays low |
 | `0C sm hi lo hi lo ...` | Fast write to the transmit queue. Every answer byte = free places. A word was taken if the answer on its `lo` byte is not 0. After the first refused word, send the rest again in a new transaction |
 | `0D addr hi lo hi lo ...` | Fast write of program memory, address as in `01`, counts up |
 | `0E addr 00 00 ...` | Read program memory, address as in `01` (00 = SM0), counts up. Stop that state machine first: while it runs, every answer is 00 |
 | `0F sm 00 00 ...` | Read registers: {stopped, waiting, constant next, running, 0, error[4:0], address[5:0]}, X, Y, ISR, OSR, {ISR bits, OSR bits}, {TX words, RX words}, CRC, pins 15-0, pins 19-16 |
+| `10` to `16` | Version 3: capability table, settings, IRQ set, commit and arm, debugger, event flags. See `docs/v3.md` |
 
 Settings:
 
@@ -67,6 +70,14 @@ Example: UART transmit on `uo[0]` at 115,385 baud (48 MHz clock):
 1. Load `E001 80A0 E027 E700 6001 0644 E701` at addresses 0-6 (`01 00 E0 01`, `01 01 80 A0`, ...).
 2. `02 00 00 00 34` (divider 52), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
 3. `03 01` (run SM0), then `04 00 00 41`. The chip sends "A".
+
+Example without a program: SPI at 1 MHz, mode 0, MOSI `uo[0]`, SCK `uo[1]`, CS `uo[2]`, MISO `ui[3]` (`examples/spi_a5.v3`):
+
+1. `11 01 00 00 01`, `11 01 01 00 18`, `11 01 02 00 10`, `11 01 03 00 09`, `11 01 04 00 0A`, `11 01 05 00 18`, `11 01 06 00 18`, `11 01 07 00 01`,
+   `11 01 08 00 00` (timer 0), `11 02 00 00 01`, `11 02 01 00 08`, `11 02 02 00 08`, `11 02 03 00 00`, `11 02 04 00 01`, `11 02 05 00 00` (transmit),
+   `11 02 10 00 02`, `11 02 11 00 08`, `11 02 12 00 0F`, `11 02 13 00 00`, `11 02 14 00 01`, `11 02 15 00 00` (receive), `11 00 00 00 01` (enable).
+2. `14 01` (commit), `0C 01 00 A5` (the byte to send), `14 02` (arm). The chip sends A5.
+3. `05 01 00 00` reads the byte that came back.
 
 ## External hardware
 
