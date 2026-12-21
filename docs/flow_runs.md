@@ -10,3 +10,4 @@ One row per harden. Written by tt-flow-runner/scripts/flow_metrics.py.
 | 2026-12-20 | fc1c385 | engine v2.1, first layout: 36 slew and 98 capacitance violations, not the final layout | 48.0 | 37263 | 46.1 | 1.44 | 0.10 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
 | 2026-12-20 | fc1c385+changes | engine v2.1, second layout (own ABC recipe, shared read port): setup fails at slow corner, 6 slew, not used | 48.0 | 29673 | 40.1 | -2.90 | 0.11 | 343/0 | 0/0 | 0 | 0 | PASS | n/a | RED |
 | 2026-12-20 | fc1c385+changes | engine v2.1 FINAL: own ABC recipe, shared read port, setup margin 10.5, timing-driven placement, slew 75 | 48.0 | 29298 | 40.3 | 6.65 | 0.10 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
+| 2026-12-21 | 6a8359a | engine v3, full version (B2), RTL as in commit 6a8359a; 1 antenna violation | 48.0 | 42062 | 56.0 | 4.18 | 0.10 | 0/0 | 0/0 | 0 | 1 | PASS | PASS | GREEN |

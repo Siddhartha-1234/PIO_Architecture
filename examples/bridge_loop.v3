@@ -1,0 +1,27 @@
+# Board self-test: UART in -> SM0 -> route -> SPI out, and the SPI data pin read back by the second shifter. No extra wire.
+target v3_compact
+clock 48MHz
+pin RX 15 in
+pin MOSI 8 out
+pin SCK 9 out
+pin CS 10 out
+route rx0 -> tx1
+spi_controller rate=1MHz sck=SCK cs=CS mosi=MOSI miso=MOSI queue=1
+attention rx1 mark=6
+
+program sm0 baud=115200baud in=RX jmp_pin=RX
+start:
+    wait 0 pin 0 [2]
+    jmp pin start           # glitch
+    set x 7 [6]
+bits:
+    in pins 1
+    jmp x-- bits [6]
+    jmp pin good
+    report 7                # framing error: nothing is sent on
+    wait 1 pin 0
+    jmp start
+good:
+    in null 8
+    push
+.end
