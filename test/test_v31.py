@@ -157,14 +157,14 @@ async def test_guard_false_modes(dut):
     await host.select(1, 32)                                 # level of edge channel 0 = pin 15
     await host.cfg(0x20, 8)
     await host.row(2, v1=1)
-    await host.cfg(0x632, 100)
+    await host.cfg(0x631, 100)
     await host.cfg(0, 1)
     pins = (SET_PINS, pin_bases(set_base=8))
     two = (SET_EXECCTRL, execctrl(set_count=2))
     for mode, code in (("skip", 0), ("timeout", 7), ("fault", 8)):
         await host.ctl(DISARM)
         await host.xfer([0x09, 0x03])
-        await host.wide_program(0, [set_("pins", 1), g(set_("pins", 0), 2, mode, limit=2), set_("pins", 3), jmp(3)], pins, two)
+        await host.wide_program(0, [set_("pins", 1), g(set_("pins", 0), 2, mode, limit=1), set_("pins", 3), jmp(3)], pins, two)
         await host.start_fabric()
         rec = Recorder(dut)
         await host.run(1)
@@ -177,7 +177,7 @@ async def test_guard_false_modes(dut):
     # the guard opens before the limit
     await host.ctl(DISARM)
     await host.xfer([0x09, 0x03])
-    await host.wide_program(0, [set_("pins", 1), g(set_("pins", 0), 2, "timeout", limit=2), jmp(2)], pins)
+    await host.wide_program(0, [set_("pins", 1), g(set_("pins", 0), 2, "timeout", limit=1), jmp(2)], pins)
     await host.start_fabric()
     await host.run(1)
     await host.run(0)
