@@ -221,6 +221,11 @@ async def test_resync_is_needed(dut):
 
 
 # Transmit: the host gives words of 16 bits, LSB first; X = bits - 1. Then CRC, EOP, idle J, release
+def hold(levels, clocks):
+    """SET PINS for exactly so many clocks (one instruction can wait 32)."""
+    return [set_("pins", levels, d=min(32, clocks - k) - 1) for k in range(0, clocks, 32)]
+
+
 def tx_program():
     return [
         pull(),                                  # 0 number of data bytes
@@ -239,17 +244,16 @@ def tx_program():
         mov("osr", "crc", "~::"),                # 14 the CRC, inverted, highest power first
         out("line", 16),                         # 15
         wait_bit(),                              # 16 the last bit has been there for one bit time
-        set_("pins", 0, d=31),                   # 17 SE0 for two bits
-        set_("pins", 0, d=31),                   # 18
-        set_("pins", 2, d=31),                   # 19 J for one bit
-        set_("pindirs", 0),                      # 20 release the bus
+        *hold(0, 2 * USB_BIT),                   # 17 SE0 for two bits
+        *hold(2, USB_BIT),                       # J for one bit
+        set_("pindirs", 0),                      # release the bus
     ]
 
 
 async def setup_tx(host, sm=1):
     await host.load((sm + 1) << 6, tx_program())
     for sel, v in ((SET_PINS, pin_bases(out_base=0, set_base=0, in_base=0)), (SET_EXECCTRL, execctrl(set_count=2)),
-                   (SET_WRAP, wrap(0, 20)), (SET_CTRL, ctrl()),
+                   (SET_WRAP, wrap(0, len(tx_program()) - 1)), (SET_CTRL, ctrl()),
                    (SET_BITLEN, USB_BIT), (SET_SAMPLE, USB_BIT // 2), (SET_LINE, line(0, nrzi=1, stuff=1, diff=1))):
         await host.setting(sm, sel, v)
     for sel, v in zip((SET_POLY, SET_CRCINIT, SET_RESIDUE), crc_settings(16, 0x8005, 0xFFFF, True)):

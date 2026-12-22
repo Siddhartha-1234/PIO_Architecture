@@ -4,6 +4,9 @@
 module timer_f (input wire clk, input wire armed, input wire abort, input wire freeze, input wire trig, input wire ready, input wire wait_word, input wire restart);
     reg rst_n = 0; always @(posedge clk) rst_n <= 1;
     (* anyconst *) reg [1:0] half; (* anyconst *) reg [2:0] tog; (* anyconst *) reg [1:0] lead, hold; (* anyconst *) reg [15:0] frac;
+`ifndef FREE
+    always @(*) assume (frac == 0 && !restart);        // as in version 3. FREE: any fraction, restart at any time, fewer clocks
+`endif
     always @(*) begin assume (half != 0); assume (tog != 0 && !tog[0]); end
     wire busy, start, e1, e2, el, done, sclk, sel;
     flex_timer u (.frac(frac), .restart(restart), .clk(clk), .rst_n(rst_n), .armed(armed), .abort(abort), .ending(1'b0), .freeze(freeze), .mode(3'd1), .half({14'd0, half}), .toggles({13'd0, tog}),

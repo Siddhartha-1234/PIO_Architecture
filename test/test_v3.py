@@ -14,6 +14,7 @@ from cocotb.triggers import FallingEdge
 import test as base
 from pio_asm import (jmp, wait, in_, out, push, pull, mov, irq, set_, ldi, error, pin_bases, execctrl, wrap, ctrl,
                      SET_CLKDIV, SET_PINS, SET_EXECCTRL, SET_WRAP, SET_PC, SET_CTRL, SET_TLIMIT)
+from test import CLOCK_HZ
 from v3host import (V3Host, Recorder, edges, DISARM, COMMIT, ARM, ABORT, CLEAR, OK, LOCKED, NO_ADDR, ORDER, CONFLICT, VALUE,
                     NOT_OUT, ENDING, HALT, STEP, CONTINUE, SNAPSHOT, BREAK, DEBUG)
 
@@ -43,7 +44,7 @@ async def test_discovery(dut):
     host = V3Host(dut)
     await host.reset()
     assert (await host.xfer([0x0A, 0]))[1] == 0x31
-    want = [0x0310, 0x0202, 0x0040, 0x2008, None, 0x0404, 0x0D08, 0x03FF, 0x0039, 0xBB80, 0x0002, 0x0010, 0x0002]
+    want = [0x0310, 0x0202, 0x0040, 0x2008, None, 0x0404, 0x0D08, 0x03FF, 0x0039, CLOCK_HZ // 1000, 0x0002, 0x0010, 0x0002]
     got = [await host.cap(i) for i in range(13)]
     assert got[4] in (0x0202, 0x0303, 0x0404)                # the size words (04 and 0D to 14): test_v31.py
     want[4] = got[4]
@@ -66,7 +67,7 @@ async def test_settings_bank(dut):
         assert got == values[a] & m, f"{a:04x}: {got:04x}, wrote {values[a]:04x}, mask {m:04x}"
     for a in list(MASKS)[::5]:
         assert await host.get(0x4000 + a) == values[a] & MASKS[a]
-    for a in (0x4, 0x1D, 0x28, 0x503, 0x10A, 0x207, 0x303, 0x403, 0x415, 0x4000, 0x8000, 0x1000, 0x80, 0x140, 0xE00):
+    for a in (0x4, 0x1D, 0x28, 0x503, 0x10A, 0x207, 0x303, 0x403, 0x415, 0x4000, 0x8000, 0x1000, 0x80, 0x140, *(() if await host.cap(0x11) & 0x100 else (0xE00,))):
         await host.cfg(a, 0xFFFF)
         assert await host.get(0x8001) == NO_ADDR and await host.get(0x8002) == a, hex(a)
     assert await host.get(0) == values[0] & 1

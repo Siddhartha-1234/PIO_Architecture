@@ -236,7 +236,7 @@ module fifo_route #(
     wire [15:0] crc_nx  = (refl ? {1'b0, crc[15:1]} : {crc[14:0], 1'b0}) ^ (r_poly & {16{c_fb}});
 
     localparam MW = (FB == 0) ? 1 : FB/2;       // words
-    localparam MB = (FB == 32) ? 4 : 3;
+    localparam MB = (FB == 32) ? 4 : (FB == 16) ? 3 : 1;
     reg  [15:0] mem [0:MW-1];
     wire [1:0] half_we  = {2{take && ({26'd0, cnt} < FB)}} & (vone ? {cnt[0] ^ vhi, !(cnt[0] ^ vhi)} : 2'b11);
     wire [15:0] mem_d   = {vone ? head[7:0] : head[15:8], head[7:0]};
