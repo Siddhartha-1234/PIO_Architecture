@@ -1,6 +1,7 @@
 #!/bin/bash
 # Unit test of spi_host and prog_mem against the V3 versions. usage: run.sh [SEED] [N random old commands] [test name filter]
 set -e
+command -v cocotb-config >/dev/null || { echo "cocotb-config not found: load the tool environment first"; exit 1; }  # without it vvp runs for ever
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 for m in spi_host prog_mem; do git -C "$root" show 94c7ff5:src/$m.v | sed "s/^module $m /module ${m}_old /" > "$w/${m}_old.v"; done
