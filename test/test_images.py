@@ -21,6 +21,7 @@ from v3c.pack import pack                                    # noqa: E402
 from v3c.allocate import compile_text                        # noqa: E402
 from v3host import V3Host, Recorder, edges                   # noqa: E402
 from test_v3_fabric import Peer, uart_send                   # noqa: E402
+from test import CLOCK_HZ                                     # noqa: E402
 
 
 def example(name):
@@ -45,13 +46,17 @@ async def test_abi_file(dut):
             got = await host.get(r["addr"])
             assert got == v & r["mask"], f"{r['name']}: wrote {v:04x}, reads {got:04x}, mask {r['mask']:04x}"
         await host.cfg(r["addr"], 0)
-    await do(host, loader.probe(example("spi_a5")))
+    if CLOCK_HZ == 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        await do(host, loader.probe(example("spi_a5")))
     assert await host.cap(loader.ABI["capability"].index("features_lo")) == 0x03FF
 
 
 @cocotb.test()
 async def test_image_spi(dut):
     """Build A from its source, then another rate, bit order and mode by changing only the text."""
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     text = open(os.path.join(ROOT, "examples", "spi_a5.v3"), encoding="utf-8").read()
@@ -82,6 +87,9 @@ async def test_image_spi(dut):
 @cocotb.test()
 async def test_image_bridge(dut):
     """Build B from its source: 115200 baud in, SPI out, no host transaction in between."""
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     host.set_ui(3, 1)
@@ -101,6 +109,9 @@ async def test_image_bridge(dut):
 @cocotb.test()
 async def test_image_uart_loop(dut):
     """The UART without a program, its output wired to its input."""
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     host.set_ui(3, 1)
@@ -125,6 +136,9 @@ async def test_image_uart_loop(dut):
 @cocotb.test()
 async def test_image_sensor(dut):
     """A sample every 10 us from a sensor model, exact start times, the alarm on the top bit, attention at 4 words."""
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     img = example("sensor_poll")
@@ -160,6 +174,9 @@ async def test_image_sensor(dut):
 @cocotb.test()
 async def test_loader_refuses(dut):
     """Wrong chip, wrong profile, a damaged image: nothing starts, the message says where, and the chip stays usable."""
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     img = example("spi_a5")

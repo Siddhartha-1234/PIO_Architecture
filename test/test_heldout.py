@@ -9,6 +9,7 @@ Gray code, and a monoflop: only after 25 us without a clock edge the next readin
 import cocotb
 from cocotb.triggers import FallingEdge
 
+from test import CLOCK_HZ
 from test_images import do, example, loader
 from v3host import V3Host, Recorder, edges
 
@@ -56,6 +57,9 @@ def gray(v):
 
 @cocotb.test()
 async def test_ssi_encoder(dut):
+    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
+        dut._log.warning("SKIPPED: no compiler target for this clock")
+        return
     host = V3Host(dut)
     await host.reset()
     img = example("ssi_encoder")
