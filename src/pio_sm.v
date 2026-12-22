@@ -26,6 +26,7 @@
 //                                        end of the line state (test it with JMP PIN and setting 5 bit 9)
 //   OUT LINE,n    011 ddddd 111 nnnnn    send n bits; done when the last one has just gone onto the line
 //   IN STATUS,n   010 ddddd 101 nnnnn    {RX queue full, TX full, TX empty, IRQ flag 1, IRQ flag 0}
+//   Guards (v3.1) the upper 16 bits of the program word: see port ext and docs/v31_architecture.md
 //   LDI dst       110 ddddd 1 11 000dd   load the NEXT program word, dd = X / Y / ISR / OSR (2 ticks)
 //   CRC START / CRC CHECK / LINE RX / LINE TX    110 ddddd 1 10 000nn, nn = 00 / 01 / 10 / 11
 //                                        CRC CHECK raises error 2 if the CRC is wrong
@@ -100,6 +101,38 @@ module pio_sm (
     input  wire        dbg_stop,    // ... but it must not
     input  wire        freeze,      // the clock of this state machine stands still (the other one is being debugged)
 
+    // Upper half of the instruction and its guard (version 3.1). ext = 0: exactly as version 3
+    //   ext = {guard 4, false mode 2, timeout 4, consume, restart, timer 2, count 2}
+    input  wire [15:0] ext,
+    output wire [3:0]  gid,         // guard row
+    input  wire        g_pass,      // its result
+    output wire [3:0]  tid,         // timeout preset
+    input  wire [15:0] g_limit,     // its value, in ticks (0 counts as 65536)
+    output wire        g_adm,       // the instruction starts now and wants its events
+    output wire        g_use,       // consume bit of that instruction
+    output wire        g_done,      // it is finished
+    output wire        g_fail,      // it was given up (error, ERROR n, restart by the host)
+    output reg         g_wait,      // waiting for a guard: the instruction at PC was not admitted yet
+    output reg  [3:0]  tmr_restart, // one clock each, in the clock after completion
+    output reg  [15:0] aux_o,       // auxiliary counter
+    output reg         aux_wrap,    // it went over 65535 or under 0 (one clock)
+
+    // The line unit, leased to the fabric (see pio_line.v)
+    input  wire        ls_on,
+    input  wire        ls_go_rx,
+    input  wire        ls_go_tx,
+    input  wire        ls_load,
+    input  wire        ls_bit,
+    input  wire        ls_take,
+    input  wire        ls_crc_start,
+    output wire        ls_ev,
+    output wire        ls_rx_bit,
+    output wire        ls_end,
+    output wire        ls_err,
+    output wire        ls_crc_ok,
+    output wire [15:0] ls_crc,
+    output wire        ls_room,
+
     // Configuration write port (from the SPI host interface)
     input  wire        cfg_we,
     input  wire [3:0]  cfg_sel,
@@ -124,6 +157,8 @@ module pio_sm (
     localparam ERR_LOST    = 5'd4;
     localparam ERR_ARB     = 5'd5;     // sent a 1, read a 0: another sender won the bus
     localparam ERR_BIT     = 5'd6;     // sent a 0, read a 1
+    localparam ERR_GUARD   = 5'd7;     // a guard stayed false for its whole time limit
+    localparam ERR_COND    = 5'd8;     // a guard that had to be true was false
 
     // ------------------------------------------------------------------
     // Configuration registers (written by the host with SPI command 0x02)
@@ -184,7 +219,25 @@ module pio_sm (
     wire tick = en && !freeze && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
     assign fresh = !waiting && !imm && !irq_waiting && !ln_loaded && (ln_cnt == 5'd0);
     assign slot  = tick && (delay_cnt == 5'd0) && !halted;
-    wire exec = slot && !dbg_stop;   // run the instruction at PC now
+    wire run  = slot && !dbg_stop;
+
+    // Guard: asked once, before the instruction starts. !fresh = it was admitted at an earlier tick
+    // (or this word is the constant of an LDI), so its guard no longer matters.
+    wire exec    = run && (g_pass || !fresh);   // run the instruction at PC now
+    wire g_false = run && fresh && !g_pass;
+    wire [15:0] to_inc = to_cnt + 16'd1;
+    wire g_skip  = (ext[11:10] == 2'b01);
+    wire g_time  = (ext[11:10] == 2'b10);
+    wire g_err   = (ext[11:10] == 2'b11) || (g_time && (to_inc == g_limit));
+    assign gid   = ext[15:12];
+    assign tid   = ext[9:6];
+    assign g_use = ext[5];
+    assign g_adm = exec && fresh && ext[5];
+
+    // Extra actions {restart, timer, count}. An LDI keeps them until its constant lands.
+    reg  [4:0] act_ldi;
+    wire [4:0] act = imm ? act_ldi : ext[4:0];
+    wire [16:0] aux_sum = {1'b0, aux_o} + {1'b0, {15{act[1]}}, 1'b1};     // +1, or -1 (no carry = it went under 0)
 
     // ------------------------------------------------------------------
     // Instruction fields
@@ -217,7 +270,7 @@ module pio_sm (
     assign osr_o  = osr;
     assign isr_o  = isr;
     assign cnt_o  = {3'd0, isr_cnt, 3'd0, osr_cnt};
-    assign busy_o = {(delay_cnt != 5'd0) || waiting, imm};
+    assign busy_o = {(delay_cnt != 5'd0) || waiting || g_wait, imm};
 
     // ------------------------------------------------------------------
     // Helper functions
@@ -267,6 +320,10 @@ module pio_sm (
     wire [15:0] crc;
     wire [31:0] ln_mask, ln_val;
     assign crc_o = crc;
+    assign ls_rx_bit = ln_bit;
+    assign ls_end    = ln_end;
+    assign ls_crc    = crc;
+    assign ls_crc_ok = crc_ok;
     reg         ev_forget;                 // CLEAR EVENTS
     reg         ln_take, go_rx, go_tx, tx_load, crc_start, crc_feed;
     reg         data_bit;                  // the bit moved by IN LINE / OUT LINE
@@ -274,30 +331,40 @@ module pio_sm (
     pio_line u_line (
         .clk       (clk),
         .rst_n     (rst_n),
-        .clr       (rst_sm),
+        .clr_i      (rst_sm),
         .rst_cfg   (rst_cfg),
-        .en        (en && !halted),
+        .en_i       (en && !halted),
         .pins_in   (pins_in),
         .pin_mask  (ln_mask),
         .pin_val   (ln_val),
-        .ev_take   (ln_take),
-        .ev_forget (ev_forget),
-        .go_rx     (go_rx),
-        .go_tx     (go_tx),
-        .tx_load   (tx_load),
-        .tx_bit    (data_bit),
-        .crc_start (crc_start),
-        .crc_feed  (crc_feed),
-        .crc_bit   (data_bit),
-        .ev        (ln_ev),
+        .ev_take_i  (ln_take),
+        .ev_forget_i(ev_forget),
+        .go_rx_i    (go_rx),
+        .go_tx_i    (go_tx),
+        .tx_load_i  (tx_load),
+        .tx_bit_i   (data_bit),
+        .crc_start_i(crc_start),
+        .crc_feed_i (crc_feed),
+        .crc_bit_i  (data_bit),
+        .ev_o       (ln_ev),
         .rx_bit    (ln_bit),
         .line_end  (ln_end),
-        .stuff_err (ln_stuff),
-        .lost_err  (ln_lost),
-        .bus_err   (ln_bus),
+        .stuff_err_o(ln_stuff),
+        .lost_err_o (ln_lost),
+        .bus_err_o  (ln_bus),
         .bus_sent  (ln_sent),
         .crc       (crc),
         .crc_ok    (crc_ok),
+        .ls_on       (ls_on),
+        .ls_go_rx    (ls_go_rx),
+        .ls_go_tx    (ls_go_tx),
+        .ls_load     (ls_load),
+        .ls_bit      (ls_bit),
+        .ls_take     (ls_take),
+        .ls_crc_start(ls_crc_start),
+        .ls_ev       (ls_ev),
+        .ls_err      (ls_err),
+        .ls_room     (ls_room),
         .cfg_we    (cfg_we),
         .cfg_sel   (cfg_sel),
         .cfg_data  (cfg_data)
@@ -306,8 +373,16 @@ module pio_sm (
     // Waits that may time out: argument bit 4 of PUSH, PULL and of every WAIT except WAIT GPIO
     wire timed = !imm && instr[4] && ((op == OP_PP) || ((op == OP_WAIT) && (a_hi[1:0] != 2'b00)));
 
+    // Ticks of the instruction itself. While it waits for its guard, to_cnt counts the ticks of the guard.
+    wire [15:0] to_own = g_wait ? 16'd1 : to_inc;       // with this tick
+
     // Default next PC: next address, or back to wrap_bot after wrap_top
     wire [5:0] pc_next_seq = (pc == wrap_top) ? wrap_bot : pc + 6'd1;
+
+    // A guard that skips an instruction also skips the constant of an LDI
+    wire       two_words = (op == OP_IRQ) && (a_hi == 3'b111);
+    wire [5:0] pc_next_2 = (pc_next_seq == wrap_top) ? wrap_bot : pc_next_seq + 6'd1;
+    wire [5:0] pc_skip   = two_words ? pc_next_2 : pc_next_seq;
 
     // ------------------------------------------------------------------
     // Execute: work out every next value for the instruction at PC
@@ -733,7 +808,7 @@ module pio_sm (
 
         // Place the pin write on the 32 virtual pins (one shared rotator)
         // A timed wait that used up its ticks
-        if (stall && timed && (tlimit != 16'd0) && (to_cnt == tlimit - 16'd1)) raise = 1'b1;
+        if (stall && timed && (tlimit != 16'd0) && (to_own == tlimit)) raise = 1'b1;
 
         if (stall) crc_feed = 1'b0;                         // the bit is counted when the instruction finishes
 
@@ -776,6 +851,14 @@ module pio_sm (
             pin_mask = pin_mask | side_mask;
         end
     end
+
+    // ------------------------------------------------------------------
+    // The end of an instruction (version 3.1)
+    // ------------------------------------------------------------------
+    // ERROR n counts as giving up, like an error found by the hardware
+    wire restart_pc = rst_sm || rst_cfg || (cfg_we && (cfg_sel == 4'd4));     // the host interrupts it
+    assign g_fail   = restart_pc || (exec && (raise || do_halt));
+    assign g_done   = exec && !stall && !step && !raise && !do_halt && !do_ldi && !restart_pc;
 
     // ------------------------------------------------------------------
     // Registers
@@ -823,12 +906,27 @@ module pio_sm (
             halted      <= 1'b0;
             err_code    <= 5'd0;
             waiting     <= 1'b0;
+            g_wait      <= 1'b0;
+            tmr_restart <= 4'd0;
+            aux_o       <= 16'd0;
+            aux_wrap    <= 1'b0;
+            act_ldi     <= 5'd0;
             side_pin    <= 5'd0;
             side_en     <= 1'b0;
             side_dir    <= 1'b0;
             autopull    <= 1'b0;
             pull_thr    <= 5'd0;
         end else begin
+            // Extra actions, once, when the instruction is finished
+            tmr_restart <= 4'd0;
+            aux_wrap    <= 1'b0;
+            if (exec && do_ldi) act_ldi <= ext[4:0];
+            if (g_done) begin
+                if (act[4]) tmr_restart[act[3:2]] <= 1'b1;
+                if (act[1:0] != 2'b00) aux_o <= (act[1:0] == 2'b11) ? 16'd0 : aux_sum[15:0];
+                aux_wrap <= (act[1] ^ act[0]) && (aux_sum[16] ^ act[1]);
+            end
+
             // Clock divider
             if (!en || tick)  div_cnt <= 16'd0;
             else if (!freeze) div_cnt <= div_cnt + 16'd1;
@@ -836,10 +934,20 @@ module pio_sm (
             // Delay countdown, or run the instruction
             if (tick && delay_cnt != 5'd0) begin
                 delay_cnt <= delay_cnt - 5'd1;
+            end else if (g_false) begin                     // the guard does not let it start
+                g_wait <= !g_skip && !g_err;
+                to_cnt <= (g_time && !g_err) ? to_inc : 16'd0;
+                if (g_skip) pc <= pc_skip;
+                if (g_err) begin
+                    err_code <= g_time ? ERR_GUARD : ERR_COND;
+                    if (err_en) pc     <= err_addr;
+                    else        halted <= 1'b1;
+                end
             end else if (exec) begin
+                g_wait      <= 1'b0;
                 irq_waiting <= nx_irq_waiting;
                 waiting     <= stall && !raise;
-                to_cnt      <= (stall && timed && !raise) ? to_cnt + 16'd1 : 16'd0;
+                to_cnt      <= (stall && timed && !raise) ? to_own : 16'd0;
                 if (do_report) err_code <= a_lo;
                 if (do_halt)   halted   <= 1'b1;
                 if (raise) begin                            // the instruction does not finish
@@ -929,6 +1037,7 @@ module pio_sm (
                         ln_loaded   <= 1'b0;
                         imm         <= 1'b0;
                         waiting     <= 1'b0;
+                        g_wait      <= 1'b0;
                         halted      <= 1'b0;                // a new start address also restarts after an error
                         err_code    <= 5'd0;
                     end
@@ -954,6 +1063,8 @@ module pio_sm (
                 ln_loaded   <= 1'b0;
                 imm         <= 1'b0;
                 waiting     <= 1'b0;
+                g_wait      <= 1'b0;
+                aux_o       <= 16'd0;
                 halted      <= 1'b0;
                 err_code    <= 5'd0;
             end

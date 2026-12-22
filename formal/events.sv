@@ -7,7 +7,7 @@ module events_f (input wire clk, input wire on, input wire clr, input wire [12:0
     (* anyconst *) reg [55:0] cfg; reg [12:0] old = 0; wire [7:0] pulse, level, pend, over;
     event_bank u (.clk(clk), .rst_n(rst_n), .on(on), .clr(clr), .cfg(cfg), .view(view), .view_d(old), .ack(ack), .pulse(pulse), .level(level), .pend(pend), .over(over));
     wire [14:0] own, out; wire [7:0] oe;
-    pin_owner p (.live(live), .pin(pin), .used(used), .val(val), .od(od), .own(own), .out(out), .oe(oe));
+    pin_owner #(.N(6)) p (.live(live), .pin(pin), .used(used), .val(val), .od(od), .own(own), .out(out), .oe(oe));
     reg v = 0, cq; reg [7:0] pq, eq, aq, oq; reg [7:0] keep; integer c;
     always @(*) for (c = 0; c < 8; c = c + 1) keep[c] = cfg[c*7 + 6];
     always @(posedge clk) begin

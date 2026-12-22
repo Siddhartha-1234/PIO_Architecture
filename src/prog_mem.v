@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // prog_mem: the program memory. Every state machine has its OWN 64 slots of
-// 16-bit instructions.
+// 32-bit instructions (the 16-bit commands of the host write 0 to the upper half).
 //
 // One write port (the host loads programs over SPI). we[s] selects which
 // memories take the word, so one SPI command can load one or several of them.
@@ -19,7 +19,8 @@
 
 module prog_mem #(
     parameter NUM_SM = 2,
-    parameter AW     = 6                    // 2^AW words per state machine
+    parameter AW     = 6,                   // 2^AW words per state machine
+    parameter XW     = 64                   // so many of them, from address 0, have an upper half. The others read 0 there
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
@@ -27,22 +28,23 @@ module prog_mem #(
     // Write port, shared. One write enable per memory
     input  wire [NUM_SM-1:0]    we,
     input  wire [AW-1:0]        waddr,
-    input  wire [15:0]          wdata,
+    input  wire [31:0]          wdata,
 
     // Read ports, one per state machine, packed side by side
     input  wire [NUM_SM*AW-1:0] raddr,
-    output wire [NUM_SM*16-1:0] rdata,
+    output wire [NUM_SM*32-1:0] rdata,
 
     // Read by the host
     input  wire [NUM_SM-1:0]    h_sel,     // 1 = h_addr instead of raddr. At most one bit, only if that machine is stopped
     input  wire [AW-1:0]        h_addr,
-    output reg  [15:0]          h_data
+    output reg  [31:0]          h_data
 );
 
+    localparam XB = (XW > 32) ? 6 : (XW > 16) ? 5 : 4;
     integer h;
     always @(*) begin
-        h_data = 16'd0;
-        for (h = 0; h < NUM_SM; h = h + 1) h_data = h_data | (rdata[h*16 +: 16] & {16{h_sel[h]}});
+        h_data = 32'd0;
+        for (h = 0; h < NUM_SM; h = h + 1) h_data = h_data | (rdata[h*32 +: 32] & {32{h_sel[h]}});
     end
 
     genvar s;
@@ -53,14 +55,32 @@ module prog_mem #(
 
             always @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    for (i = 0; i < (1 << AW); i = i + 1) mem[i] <= 16'h0000;   // 0x0000 = JMP 0
-                end else if (we[s]) begin
-                    mem[waddr] <= wdata;
+                    for (i = 0; i < (1 << AW); i = i + 1) mem[i] <= 16'd0;   // 0 = JMP 0
+                end else begin                              // one plain enable per word, for clock gating
+                    for (i = 0; i < (1 << AW); i = i + 1)
+                        if (we[s] && (waddr == i[AW-1:0])) mem[i] <= wdata[15:0];
                 end
             end
 
             wire [AW-1:0] ra = h_sel[s] ? h_addr : raddr[s*AW +: AW];
-            assign rdata[s*16 +: 16] = mem[ra];
+            assign rdata[s*32 +: 16] = mem[ra];
+
+            if (XW > 0) begin : g_x
+                reg [15:0] ext [0:XW-1];
+                integer    j;
+                always @(posedge clk or negedge rst_n) begin
+                    if (!rst_n) begin
+                        for (j = 0; j < XW; j = j + 1) ext[j] <= 16'd0;
+                    end else begin
+                        for (j = 0; j < XW; j = j + 1)
+                            if (we[s] && (waddr == j[AW-1:0])) ext[j] <= wdata[31:16];
+                    end
+                end
+                assign rdata[s*32 + 16 +: 16] = ({26'd0, ra} < XW) ? ext[ra[XB-1:0]] : 16'd0;
+            end else begin : g_nox
+                assign rdata[s*32 + 16 +: 16] = 16'd0;
+                wire _unused = &{wdata[31:16], 1'b0};
+            end
         end
     endgenerate
 

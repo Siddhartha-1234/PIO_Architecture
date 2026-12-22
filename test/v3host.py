@@ -56,6 +56,56 @@ class V3Host(FastHost):
         await self.reset()
         await self.xfer([0x09, 0xE3])
 
+    # ---- four data wires (commands 1C and 1D): MOSI or MISO is bit 0, pins 5, 6, 7 are bits 1, 2, 3
+    HALF = 4
+
+    async def q_clock(self):
+        """One SCK period. Returns the four lines at the rising edge."""
+        await self.cycles(self.HALF)
+        q = (int(self.dut.uio_out.value) >> 5) << 1 | int(self.dut.uo_out.value) >> 7
+        self.quad_oe = int(self.dut.uio_oe.value) >> 5
+        self.set_ui(1, 1)
+        await self.cycles(self.HALF)
+        self.set_ui(1, 0)
+        return q
+
+    async def q_head(self, cmd, sm):
+        """The command and the state machine on one wire. Returns the answer in the second byte: FF = go on."""
+        self.set_ui(0, 0)
+        a = 0
+        for b in (cmd, sm):
+            for i in range(7, -1, -1):
+                self.set_ui(2, b >> i & 1)
+                a = a << 1 | await self.q_clock() & 1
+        return a & 255
+
+    async def q_end(self):
+        await self.cycles(self.HALF)
+        self.set_ui(0, 1)
+        self.dut.uio_in.value = 0
+        await self.cycles(12)
+
+    async def q_write(self, sm, words):
+        a = await self.q_head(0x1C, sm)
+        for w in words if a == 0xFF else ():
+            for s in (12, 8, 4, 0):
+                self.set_ui(2, w >> s & 1)
+                self.dut.uio_in.value = (w >> s & 14) << 4
+                await self.q_clock()
+                assert self.quad_oe == 0, "the chip does not drive while the host does"
+        await self.q_end()
+        return a
+
+    async def q_read(self, sm):
+        a, got = await self.q_head(0x1D, sm), []
+        for _ in range(await self.q_clock() if a == 0xFF else 0):
+            w = 0
+            for _ in range(4):
+                w = w << 4 | await self.q_clock()
+            got.append(w)
+        await self.q_end()
+        return got
+
     async def timer(self, t, mode=1, half=4, toggles=16, clk=NONE, sel=NONE, lead=0, hold=0, trig=1, cpol=0, cpha=0, sel_high=0):
         await self.cfg(TIMER + 16 * t, mode, half, toggles, clk, sel, lead, hold, trig, cpol | cpha << 1 | sel_high << 2)
 

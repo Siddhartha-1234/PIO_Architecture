@@ -9,6 +9,11 @@
 //   mode 3 PWM        active for "half" clocks, idle for "toggles" clocks, and so on in whole periods
 //   mode 4 time stamp keeps the time base at the trigger
 //
+// Fraction: every half period (PWM: every phase) adds "frac" / 65536 clocks to an accumulator, and a carry makes this one
+// a clock longer. The accumulator starts at 0 with every burst, delay or PWM, so a single delay never changes.
+// Restart (single and PWM only): the delay, or the PWM period, begins again from its first clock with the pin active. It is
+// ignored in a burst, while nothing runs, and after a disarm, so it cannot hold off the end.
+//
 // The clock pin is only an output. Everything in the chip runs on clk with enables.
 // A start that comes while the timer is busy, or while its shifters have no data or no place, is not queued:
 // a level trigger (trig_lvl) simply stays there, a pulse is counted as missed.
@@ -27,6 +32,8 @@ module flex_timer (
     input  wire [15:0] toggles,
     input  wire [7:0]  lead,
     input  wire [7:0]  hold,
+    input  wire [15:0] frac,        // 0 = no fraction
+    input  wire        restart,     // one clock
     input  wire        trig,
     input  wire        trig_lvl,
     input  wire        ready,       // linked shifters can start
@@ -72,12 +79,49 @@ module flex_timer (
     assign e_trail = go && sclk;
     assign e_last  = go && (left == 16'd1);
 
+    // The next value of the counter. One subtractor for all cases: a loaded value counts from "minus one", or from the
+    // value itself when the fraction carries
+    wire        again = restart && run_ok && !ending && (st == RUN) && (single || pwm);
+    reg  [15:0] acc;
+    wire [16:0] sum   = {1'b0, acc} + {1'b0, frac};
+    wire        fresh = again || (st == IDLE) || (st == LEAD);      // the first half period
+    reg         ld, half_ld;
+    reg  [15:0] base;
+    always @(*) begin
+        ld      = 1'b0;
+        half_ld = 1'b1;
+        base    = half;
+        case (st)
+            IDLE: begin
+                ld = start;
+                if (burst && (lead != 8'd0)) begin
+                    base    = {8'd0, lead};
+                    half_ld = 1'b0;
+                end
+            end
+            LEAD: ld = zero;
+            RUN: begin
+                ld = again || (zero && !single && !pause);
+                if (pwm && sclk && !again) base = toggles;
+                if (burst && !held && (left == 16'd1) && (hold != 8'd0)) begin
+                    base    = {8'd0, hold};
+                    half_ld = 1'b0;
+                end
+            end
+            default: ;
+        endcase
+    end
+    wire        longer = half_ld && !fresh && sum[16];
+    wire        dec    = ld ? !longer : (busy && (cnt != 16'd0));
+    wire [15:0] cnt_nx = (ld ? base : cnt) - {15'd0, dec};
+
     wire miss = run_ok && trig && !trig_lvl && !can && (burst || single || pwm);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             st       <= IDLE;
             cnt      <= 16'd0;
+            acc      <= 16'd0;
             left     <= 16'd0;
             held     <= 1'b0;
             sclk     <= 1'b0;
@@ -109,32 +153,29 @@ module flex_timer (
             if (capt) begin
                 if (trig && !freeze) {left, cnt} <= now;
             end else if (!freeze) begin
-                if (busy && (cnt != 16'd0)) cnt <= cnt - 16'd1;
+                cnt <= cnt_nx;
+                if (ld && half_ld) acc <= fresh ? frac : sum[15:0];
                 case (st)
                     IDLE: if (start) begin
                         left <= toggles;
                         if (burst) begin
                             sel <= 1'b1;
                             st  <= (lead == 8'd0) ? RUN : LEAD;
-                            cnt <= (lead == 8'd0) ? half - 16'd1 : {8'd0, lead - 8'd1};
                         end else begin
                             sclk <= 1'b1;
                             st   <= RUN;
-                            cnt  <= half - 16'd1;
                         end
                     end
-                    LEAD: if (zero) begin
-                        st  <= RUN;
-                        cnt <= half - 16'd1;
-                    end
-                    RUN: if (zero) begin
+                    LEAD: if (zero) st <= RUN;
+                    RUN: if (again) begin
+                        sclk <= 1'b1;
+                    end else if (zero) begin
                         if (single) begin
                             sclk <= 1'b0;
                             st   <= IDLE;
                             done <= 1'b1;
                         end else if (pwm) begin
                             sclk <= !sclk;
-                            cnt  <= sclk ? toggles - 16'd1 : half - 16'd1;
                             if (!sclk && (ending || (trig_lvl && !trig))) begin
                                 sclk <= 1'b0;
                                 st   <= IDLE;
@@ -144,11 +185,9 @@ module flex_timer (
                             held <= 1'b1;               // clock idle until the word is there
                         end else if (held) begin
                             held <= 1'b0;               // then a full half period of set-up time
-                            cnt  <= half - 16'd1;
                         end else begin
                             sclk <= !sclk;
                             left <= left - 16'd1;
-                            cnt  <= half - 16'd1;
                             if (left == 16'd1) begin
                                 sclk <= 1'b0;
                                 if (hold == 8'd0) begin
@@ -156,8 +195,7 @@ module flex_timer (
                                     sel  <= 1'b0;
                                     done <= 1'b1;
                                 end else begin
-                                    st  <= HOLD;
-                                    cnt <= {8'd0, hold - 8'd1};
+                                    st <= HOLD;
                                 end
                             end
                         end

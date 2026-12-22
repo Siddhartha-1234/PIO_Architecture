@@ -38,6 +38,8 @@ endif
 
 # Allow sharing configuration between design and testbench via `include`:
 COMPILE_ARGS 		+= -I$(SRC_DIR)
+# DEFS=-DV31_FULL: every block in its full size (does not fit on the tiles)
+COMPILE_ARGS 		+= $(DEFS)
 
 # Include the testbench sources:
 VERILOG_SOURCES += $(PWD)/tb.v

@@ -90,14 +90,15 @@ def snapshot(v3=True):
 # ---------------------------------------------------------------- the seven steps
 def probe(img):
     a = yield [C["version"], 0]
-    if a[1] != img["version"] and not (img["version"] < 0x30 and a[1] in (0x20, 0x21, 0x30) and a[1] >= img["version"]):
+    if a[1] not in (0x20, 0x21, 0x30, 0x31) or a[1] < img["version"]:           # every version runs the images of the older ones
         raise LoadError("probe", f"the chip answers version {a[1]:02X}, the image is for {img['version']:02X}. Nothing was written")
     if img["version"] >= 0x30:
         want = {"abi": int(img["abi"].replace(".", ""), 10) // 10 << 8, "profile": img["profile"], "khz": img["clock_hz"] // 1000,
                 "map_revision": ABI["map_revision"]}
         for name, v in want.items():
             got = yield from capability(ABI["capability"].index(name))
-            if got != v:
+            newer = name in ("abi", "map_revision") and got > v and (name != "abi" or got >> 8 == v >> 8)
+            if got != v and not newer:
                 raise LoadError("probe", f"{name} is {got:04X}, the image needs {v:04X}. Nothing was written")
     return a[1]
 

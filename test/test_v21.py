@@ -46,7 +46,7 @@ async def test_fast_write_queue(dut):
     """Command 0C: the answer says exactly which words were taken. Nothing lost, nothing twice, at any reading speed."""
     host = FastHost(dut)
     await host.reset()
-    assert (await host.xfer([0x0A, 0]))[1] == 0x30
+    assert (await host.xfer([0x0A, 0]))[1] == 0x31
     words = [random.Random(1).randrange(0x10000) for _ in range(11)]
     got = await host.write_fast(0, words)                    # nobody reads: 8 places
     assert got == [(8 - i, 8 - i) for i in range(8)] + [(0, 0)] * 3, got

@@ -52,7 +52,7 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     wire [NUM_SM-1:0] imem_we;
     wire [AW-1:0]     imem_addr;
-    wire [15:0]       imem_data;
+    wire [31:0]       imem_data;
     wire [NUM_SM-1:0] cfg_we;
     wire [3:0]        cfg_sel;
     wire [15:0]       cfg_data;
@@ -63,7 +63,7 @@ module tt_um_SiddMadeUp_pio (
     wire [1:0]        host_irq_clr;
 
     wire [NUM_SM*AW-1:0] sm_pc;
-    wire [NUM_SM*16-1:0] sm_instr;
+    wire [NUM_SM*32-1:0] sm_instr;      // {guard half, instruction}
     wire [NUM_SM*32-1:0] sm_pin_mask, sm_pin_val, sm_dir_mask, sm_dir_val;
     wire [31:0]          pins_in;
 
@@ -85,7 +85,7 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM*4-1:0]  txq_level, rxq_level;
     wire [NUM_SM-1:0]    rb_mem_sel, rb_sm_sel;
     wire [AW-1:0]        rb_addr;
-    wire [15:0]          rb_mem_word;
+    wire [31:0]          rb_mem_word;
     reg  [15:0]          rb_reg_word;
     wire [NUM_SM*16-1:0] sm_x, sm_y, sm_osr, sm_isr, sm_crc, sm_cnt;
     wire [NUM_SM*2-1:0]  sm_busy;
@@ -94,10 +94,31 @@ module tt_um_SiddMadeUp_pio (
     wire [6:0] uo_pins;
 
     // Version 3
-`ifdef V3_NO_FABRIC
-    localparam FABRIC = 0;      // stage B1: filters, events, route, debugger, attention
+    // ------------------------------------------------------------------
+    // What this chip contains. The host reads it in the capability words 04 and 0D to 14, so tools never have to guess.
+    // V31_FULL (simulations): every block of docs/v31_architecture.md in its full size. That does not fit on 8x4 tiles.
+    // V31_ETH: the Ethernet profile, for 60 MHz.   Neither: the profile that is made.
+    // ------------------------------------------------------------------
+`ifdef V31_FULL
+    localparam [15:0] CLK_KHZ = 16'd48000;
+    localparam NT = 4, NS = 4, ND = 2;                      // timers, shifters, deadlines
+    localparam XW = 64;                                     // program words with a guard half: 64, 32, 16 or 0
+    localparam P_GUARD = 1, G_ROWS = 16, G_EVS = 16, G_LIMS = 16;
+    localparam P_SEQ = 1, S_STATES = 16;
+    localparam P_CNT = 1;
+    localparam C_CH = 4, C_NUM = 4;                         // compare channels, how many compare numbers
+    localparam F_BYTES = 32;                                // buffer of the validated route
+    localparam P_PRX = 1, P_PTX = 1, P_MANCH = 1, P_LINE = 1, P_ETH = 0;
 `else
-    localparam FABRIC = 1;      // stage B2: also timers, shifters, logic, match, deadline
+    localparam [15:0] CLK_KHZ = 16'd48000;
+    localparam NT = 2, NS = 2, ND = 1;
+    localparam XW = 32;
+    localparam P_GUARD = 1, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
+    localparam P_SEQ = 1, S_STATES = 8;
+    localparam P_CNT = 1;
+    localparam C_CH = 2, C_NUM = 1;
+    localparam F_BYTES = 16;
+    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 0, P_LINE = 0, P_ETH = 0;
 `endif
     wire                 x_we, x_rd, x_ctl, x_ack, x_clean, x_denied, x_badframe, x_attn;
     wire [15:0]          x_addr, x_data, x_word;
@@ -106,8 +127,9 @@ module tt_um_SiddMadeUp_pio (
     wire [1:0]           host_irq_set, v3_irq_set;
     wire [NUM_SM-1:0]    sm_fresh, sm_slot, dbg_stop, dbg_halted, sm_freeze;
     wire [NUM_SM-1:0]    rt_tx_push, rt_rx_pop, rt_tx_clr, rt_rx_clr;
-    wire [NUM_SM-1:0]    sh_tx_own, sh_tx_pop, sh_rx_own, sh_rx_push;
-    wire [31:0]          sh_rx_word;
+    wire [NUM_SM-1:0]    bk_tx_own, bk_tx_pop, bk_rx_own, bk_rx_push, rt_loop, tx_replayed, rx_replayed;
+    wire [31:0]          bk_rx_word, rt_tx_din;
+    wire [15:0]          rt_loop_n;
     wire [NUM_SM-1:0]    q_tx_push, q_tx_pop, q_rx_push, q_rx_pop, q_tx_clr, q_rx_clr;
     wire [NUM_SM*16-1:0] q_tx_din, q_rx_din;
     wire [12:0]          view, view_old;
@@ -115,6 +137,17 @@ module tt_um_SiddMadeUp_pio (
     wire [38:0]          flt_len;
     wire [14:0]          own, own_out;
     wire [7:0]           own_oe;
+    wire [12:0]          raw_in;
+
+    // Version 3.1
+    wire [NUM_SM-1:0]    rxq_hold;
+    wire [2:0]           quad_out;
+    wire                 quad_oe, quad_on;
+    wire [7:0]           sm_gid, sm_tid, sm_restart;
+    wire [NUM_SM-1:0]    sm_gpass, sm_adm, sm_use, sm_gdone, sm_gfail, sm_gwait, sm_aux_wrap;
+    wire [31:0]          sm_limit, sm_aux, ls_crc;
+    wire [NUM_SM-1:0]    ls_on, ls_go_rx, ls_go_tx, ls_load, ls_bit, ls_take, ls_crc_start;
+    wire [NUM_SM-1:0]    ls_ev, ls_rx_bit, ls_end, ls_err, ls_crc_ok, ls_room;
 
     // ------------------------------------------------------------------
     // Status byte for SPI command 06
@@ -143,6 +176,7 @@ module tt_um_SiddMadeUp_pio (
         .rxq_data  (rxq_dout),
         .rxq_empty (rxq_empty),
         .rxq_pop   (host_rxq_pop),
+        .rxq_hold  (rxq_hold),
         .err_byte  (err_byte),
         .sm_pc     (sm_pc),
         .txq_level (txq_level),
@@ -165,6 +199,11 @@ module tt_um_SiddMadeUp_pio (
         .txq_push  (host_txq_push),
         .txq_data  (host_txq_data),
         .irq_clr   (host_irq_clr),
+        .quad_in   (uio_in[7:5]),
+        .quad_out  (quad_out),
+        .quad_oe   (quad_oe),
+        .quad_on   (quad_on),
+        .quad_free (own[7:5] == 3'd0),
         .attn      (x_attn),
         .rev       (x_rev),
         .tx_block  (tx_block),
@@ -186,9 +225,9 @@ module tt_um_SiddMadeUp_pio (
     );
 
     // ------------------------------------------------------------------
-    // Program memory: 64 words for each state machine
+    // Program memory: 64 words for each state machine. The upper halves hold the guards (docs/v31.md)
     // ------------------------------------------------------------------
-    prog_mem #(.NUM_SM(NUM_SM), .AW(AW)) u_mem (
+    prog_mem #(.NUM_SM(NUM_SM), .AW(AW), .XW(XW)) u_mem (
         .clk   (clk),
         .rst_n (rst_i_n),
         .we    (imem_we),
@@ -236,13 +275,13 @@ module tt_um_SiddMadeUp_pio (
             assign err_byte[s*8 +: 8] = {sm_halted[s], |sm_err[s*5 +: 5], 1'b0, sm_err[s*5 +: 5]};
 
             // Who uses the queue ends is fixed while V3 is committed. Without V3: host -> TX -> state machine -> RX -> host.
-            // A state machine whose queue end belongs to a shifter sees an empty TX or a full RX queue, and waits.
+            // A state machine whose queue end belongs to a V3 block sees an empty TX or a full RX queue, and waits.
             assign q_tx_push[s] = tx_block[s] ? rt_tx_push[s] : host_txq_push[s];
-            assign q_tx_din[s*16 +: 16] = tx_block[s] ? rxq_dout[(1-s)*16 +: 16] : host_txq_data;
-            assign q_tx_pop[s]  = sh_tx_own[s] ? sh_tx_pop[s] : txq_pop[s];
-            assign q_rx_push[s] = sh_rx_own[s] ? sh_rx_push[s] : rxq_push[s];
-            assign q_rx_din[s*16 +: 16] = sh_rx_own[s] ? sh_rx_word[s*16 +: 16] : rxq_din[s*16 +: 16];
-            assign q_rx_pop[s]  = rt_rx_pop[s] | (host_rxq_pop[s] & ~rx_block[s]);
+            assign q_tx_din[s*16 +: 16] = tx_block[s] ? rt_tx_din[s*16 +: 16] : host_txq_data;
+            assign q_tx_pop[s]  = bk_tx_own[s] ? bk_tx_pop[s] : txq_pop[s];
+            assign q_rx_push[s] = bk_rx_own[s] ? bk_rx_push[s] : rxq_push[s];
+            assign q_rx_din[s*16 +: 16] = bk_rx_own[s] ? bk_rx_word[s*16 +: 16] : rxq_din[s*16 +: 16];
+            assign q_rx_pop[s]  = rt_rx_pop[s] | (host_rxq_pop[s] & (~rx_block[s] | rxq_hold[s]));
             assign q_tx_clr[s]  = rst_sm[s] | rst_q[s] | rt_tx_clr[s];
             assign q_rx_clr[s]  = rst_sm[s] | rst_q[s] | rt_rx_clr[s];
 
@@ -256,7 +295,10 @@ module tt_um_SiddMadeUp_pio (
                 .dout  (txq_dout[s*16 +: 16]),
                 .empty (txq_empty[s]),
                 .full  (txq_full[s]),
-                .level (txq_level[s*4 +: 4])
+                .level (txq_level[s*4 +: 4]),
+                .loop  (rt_loop[s]),
+                .loop_n (rt_loop_n[s*8 +: 8]),
+                .loop_done (tx_replayed[s])
             );
 
             fifo #(.W(16), .DEPTH_LOG2(3)) u_rxq (
@@ -269,7 +311,10 @@ module tt_um_SiddMadeUp_pio (
                 .dout  (rxq_dout[s*16 +: 16]),
                 .empty (rxq_empty[s]),
                 .full  (rxq_full[s]),
-                .level (rxq_level[s*4 +: 4])
+                .level (rxq_level[s*4 +: 4]),
+                .loop  (1'b0),
+                .loop_n (8'd0),
+                .loop_done (rx_replayed[s])
             );
 
             pio_sm u_sm (
@@ -281,7 +326,34 @@ module tt_um_SiddMadeUp_pio (
                 .halted    (sm_halted[s]),
                 .err_code  (sm_err[s*5 +: 5]),
                 .pc_o      (sm_pc[s*AW +: AW]),
-                .instr     (sm_instr[s*16 +: 16]),
+                .instr     (sm_instr[s*32 +: 16]),
+                .ext       (sm_instr[s*32 + 16 +: 16]),
+                .gid       (sm_gid[s*4 +: 4]),
+                .g_pass    (sm_gpass[s]),
+                .tid       (sm_tid[s*4 +: 4]),
+                .g_limit   (sm_limit[s*16 +: 16]),
+                .g_adm     (sm_adm[s]),
+                .g_use     (sm_use[s]),
+                .g_done    (sm_gdone[s]),
+                .g_fail    (sm_gfail[s]),
+                .g_wait    (sm_gwait[s]),
+                .tmr_restart (sm_restart[s*4 +: 4]),
+                .aux_o     (sm_aux[s*16 +: 16]),
+                .aux_wrap  (sm_aux_wrap[s]),
+                .ls_on     (ls_on[s]),
+                .ls_go_rx  (ls_go_rx[s]),
+                .ls_go_tx  (ls_go_tx[s]),
+                .ls_load   (ls_load[s]),
+                .ls_bit    (ls_bit[s]),
+                .ls_take   (ls_take[s]),
+                .ls_crc_start (ls_crc_start[s]),
+                .ls_ev     (ls_ev[s]),
+                .ls_rx_bit (ls_rx_bit[s]),
+                .ls_end    (ls_end[s]),
+                .ls_err    (ls_err[s]),
+                .ls_crc_ok (ls_crc_ok[s]),
+                .ls_crc    (ls_crc[s*16 +: 16]),
+                .ls_room   (ls_room[s]),
                 .pins_in   (pins_in),
                 .pins_chg  (pins_chg),
                 .pin_mask  (sm_pin_mask[s*32 +: 32]),
@@ -289,11 +361,11 @@ module tt_um_SiddMadeUp_pio (
                 .dir_mask  (sm_dir_mask[s*32 +: 32]),
                 .dir_val   (sm_dir_val[s*32 +: 32]),
                 .txq_data  (txq_dout[s*16 +: 16]),
-                .txq_empty (txq_empty[s] | sh_tx_own[s]),
-                .txq_full  (txq_full[s] & ~sh_tx_own[s]),
+                .txq_empty (txq_empty[s] | bk_tx_own[s]),
+                .txq_full  (txq_full[s] & ~bk_tx_own[s]),
                 .txq_pop   (txq_pop[s]),
                 .rxq_data  (rxq_din[s*16 +: 16]),
-                .rxq_full  (rxq_full[s] | sh_rx_own[s]),
+                .rxq_full  (rxq_full[s] | bk_rx_own[s]),
                 .rxq_push  (rxq_push[s]),
                 .irq_flags (irq_flags),
                 .irq_set   (sm_irq_set[s*2 +: 2]),
@@ -339,7 +411,11 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     // Version 3: settings, events, routes, timers, shifters, debugger
     // ------------------------------------------------------------------
-    v3_core #(.FABRIC(FABRIC)) u_v3 (
+    v3_core #(
+        .CLK_KHZ (CLK_KHZ), .NT (NT), .NS (NS), .ND (ND), .XW (XW), .P_GUARD (P_GUARD), .P_SEQ (P_SEQ), .P_CNT (P_CNT),
+        .G_ROWS (G_ROWS), .G_EVS (G_EVS), .G_LIMS (G_LIMS), .S_STATES (S_STATES), .C_CH (C_CH), .C_NUM (C_NUM), .F_BYTES (F_BYTES),
+        .P_PRX (P_PRX), .P_PTX (P_PTX), .P_MANCH (P_MANCH), .P_LINE (P_LINE), .P_ETH (P_ETH)
+    ) u_v3 (
         .clk (clk), .rst_n (rst_i_n),
         .clean (x_clean), .x_we (x_we), .x_rd (x_rd), .x_addr (x_addr), .x_data (x_data), .x_word (x_word),
         .ctl (x_ctl), .x_op (x_op), .dbg_cmd (x_dbg), .ev_ack (x_ack), .denied (x_denied), .bad_frame (x_badframe),
@@ -348,13 +424,19 @@ module tt_um_SiddMadeUp_pio (
         .sm_slot (sm_slot), .sm_wait ({sm_busy[3], sm_busy[1]}), .sm_err (err_byte),
         .dbg_stop (dbg_stop), .dbg_halted (dbg_halted), .sm_freeze (sm_freeze),
         .sm_writes (sm_pin_mask[14:0] | sm_pin_mask[46:32] | {7'd0, sm_dir_mask[7:0] | sm_dir_mask[39:32]}),
+        .sm_gid (sm_gid), .sm_pass (sm_gpass), .sm_tid (sm_tid), .sm_limit (sm_limit), .sm_adm (sm_adm), .sm_use (sm_use),
+        .sm_done (sm_gdone), .sm_fail (sm_gfail), .sm_gwait (sm_gwait), .sm_restart (sm_restart), .sm_aux (sm_aux),
+        .sm_aux_wrap (sm_aux_wrap),
+        .ls_on (ls_on), .ls_go_rx (ls_go_rx), .ls_go_tx (ls_go_tx), .ls_load (ls_load), .ls_bit (ls_bit), .ls_take (ls_take),
+        .ls_crc_start (ls_crc_start), .ls_ev (ls_ev), .ls_rx_bit (ls_rx_bit), .ls_end (ls_end), .ls_err (ls_err),
+        .ls_crc_ok (ls_crc_ok), .ls_crc (ls_crc), .ls_room (ls_room),
         .txq_data (txq_dout), .txq_empty (txq_empty), .txq_full (txq_full), .txq_level (txq_level),
-        .rxq_empty (rxq_empty), .rxq_full (rxq_full), .rxq_level (rxq_level),
+        .rxq_data (rxq_dout), .rxq_empty (rxq_empty), .rxq_full (rxq_full), .rxq_level (rxq_level),
         .q_clr (rst_sm | rst_q), .rx_accept (q_rx_push & ~rxq_full), .rx_word (q_rx_din),
-        .rt_tx_push (rt_tx_push), .rt_rx_pop (rt_rx_pop), .rt_tx_clr (rt_tx_clr), .rt_rx_clr (rt_rx_clr),
-        .sh_tx_own (sh_tx_own), .sh_tx_pop (sh_tx_pop), .sh_rx_own (sh_rx_own), .sh_rx_push (sh_rx_push),
-        .sh_rx_word (sh_rx_word), .irq_flags (irq_flags), .irq_set (v3_irq_set),
-        .pins_in (pins_in), .view (view), .view_old (view_old), .flt_on (flt_on), .flt_len (flt_len),
+        .rt_tx_push (rt_tx_push), .rt_tx_din (rt_tx_din), .rt_loop (rt_loop), .rt_loop_n (rt_loop_n), .rt_rx_pop (rt_rx_pop), .rt_tx_clr (rt_tx_clr), .rt_rx_clr (rt_rx_clr),
+        .bk_tx_own (bk_tx_own), .bk_tx_pop (bk_tx_pop), .bk_rx_own (bk_rx_own), .bk_rx_push (bk_rx_push),
+        .bk_rx_word (bk_rx_word), .irq_flags (irq_flags), .irq_set (v3_irq_set),
+        .pins_in (pins_in), .view (view), .view_old (view_old), .raw (raw_in), .flt_on (flt_on), .flt_len (flt_len),
         .own (own), .own_out (own_out), .own_oe (own_oe), .own_release (own_release)
     );
 
@@ -375,10 +457,14 @@ module tt_um_SiddMadeUp_pio (
         .flt_len  (flt_len),
         .view     (view),
         .view_old (view_old),
+        .raw      (raw_in),
         .own      (own),
         .own_out  (own_out),
         .own_oe   (own_oe),
         .release_ (own_release),
+        .quad_on  (quad_on),
+        .quad_oe  (quad_oe),
+        .quad_out (quad_out),
         .ui_hi    (ui_in[7:3]),
         .uio_in   (uio_in),
         .uo_pins  (uo_pins),
@@ -389,6 +475,6 @@ module tt_um_SiddMadeUp_pio (
     assign uo_out = {miso, uo_pins};
 
     // Unused input
-    wire _unused = &{ena, run_mask[7:NUM_SM], 1'b0};
+    wire _unused = &{ena, run_mask[7:NUM_SM], tx_replayed, rx_replayed, 1'b0};
 
 endmodule

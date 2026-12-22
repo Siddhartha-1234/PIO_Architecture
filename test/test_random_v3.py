@@ -99,7 +99,7 @@ async def test_random_v3(dut):
             if r.random() < 0.5:
                 todo += [{"x": (0x500 + r.randrange(2), 0x8000 | r.randrange(8))}]
             late = r.random() < 0.3
-            todo += [{"ctl": 1}, {}, {"ctl": 2}] + ([{"run": 3}] if not late else [])
+            todo += [{"ctl": 1}] + [{}] * 18 + [{"ctl": 2}] + ([{"run": 3}] if not late else [])
             busy = clock + len(todo) + r.randrange(100, 1200)
             quiet = r.choice((0.02, 0.1, 0.5))
             pushy, popy = r.choice((0.01, 0.02, 0.1, 0.4)), r.choice((0, 0, 0.02, 0.1, 0.4))       # often one side is late
@@ -132,6 +132,13 @@ async def test_random_v3(dut):
                 host["rst_sm"] = r.choice((1, 2, 3))
             elif k < 0.055:
                 host["stamp_read"] = r.randrange(2)
+        if chip.checking:                                    # over SPI nothing can arrive within these 17 clocks
+            host.pop("x", None)
+            host.pop("ctl", None)
+        if "pop" in host:                                    # spi_host asks only for words that it announced: not in a queue
+            for k in (0, 1):                                 # that belongs to a route or to a halted machine
+                if (chip.live and chip.at(1) >> k & 1) or (chip.sm[k].mode == "halt" and not chip.at(0x502) & 2):
+                    host["pop"] &= ~(1 << k)
         if "run" in host:
             u.run_mask.value = host["run"]
         if "mem" in host:
@@ -184,6 +191,9 @@ async def test_random_v3(dut):
                  t_busy=sum((x.job is not None) << i for i, x in enumerate(t)), sh_busy=sb[0] | sb[1] << 1,
                  new=t[0].new | t[1].new << 1, lost=t[0].lost | t[1].lost << 1, due=chip.due_at,
                  dbg0=MODE[chip.sm[0].mode] << 2 | chip.sm[0].why, dbg1=MODE[chip.sm[1].mode] << 2 | chip.sm[1].why)
+        if chip.checking and chip.check_bad:                 # the check takes 17 clocks and may find it at any of them
+            assert g["result"] in (0, 4, 5, 6), f"{where}: {g['result']} during the check"
+            g["result"] = w["result"]
         if w["result"] == -1:
             assert g["result"] in (4, 5, 6), f"{where}: the model refuses this image, the RTL says {g['result']}"
             g["result"] = -1

@@ -14,9 +14,9 @@ from pio_asm import (ldi, jmp, wait, in_, out, push, pull, mov, set_, error, wai
                      clear_events, pin_bases, execctrl, wrap, ctrl, line, crc_settings,
                      SET_PINS, SET_EXECCTRL, SET_WRAP, SET_PC, SET_CTRL, SET_ERR, SET_TLIMIT,
                      SET_BITLEN, SET_SAMPLE, SET_LINE, SET_POLY, SET_CRCINIT, SET_RESIDUE, SET_CLKDIV)
-from test import Host, CLK_PS
+from test import Host, CLK_PS, CLOCK_HZ
 
-USB_BIT = 32                                     # clocks per low-speed USB bit at 48 MHz
+USB_BIT = CLOCK_HZ // 1500000                    # clocks per low-speed USB bit: 32 at 48 MHz, 40 at 60 MHz
 
 
 # ---------------------------------------------------------------- independent models

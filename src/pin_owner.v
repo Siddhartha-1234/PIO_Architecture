@@ -1,36 +1,47 @@
 // SPDX-FileCopyrightText: © 2026 Siddhartha
 // SPDX-License-Identifier: Apache-2.0
 //
-// pin_owner: which output pins belong to the timers and shifters, and what they carry (V3 plan, "one owner per output").
+// pin_owner: which output pins belong to the blocks of the fabric, and what they carry ("one owner per output").
 //
-// Six possible outputs: clock and select of both timers, data of both shifters. v3_config refuses two on one pin.
+// N possible outputs: clock and select of the timers, data of the shifters, outputs of the other blocks. v3_config
+// refuses two on one pin.
 // An owned pin follows the fabric from the commit on, so its idle level is there before anything starts. Writes of
-// the state machines to it are ignored and reported. Pins 0-7 are driven while owned; an open-drain transmitter
+// the state machines to it are ignored and reported. Pins 0-7 are driven while owned; an open-drain output
 // drives only its zeros.
+//
+// Abort. The pin register of pio_pins keeps the last level, so the fabric must own its pins one clock longer than "live":
+// in that clock all blocks are back at rest and "val" is the inactive level. The core therefore gives
+//     live     = live || abort_q         with abort_q <= abort && live
+//     release_ = abort || abort_q        (pio_pins, pins 0-7 let go in the clock of the abort and stay so)
 
 `default_nettype none
 
-module pin_owner (
-    input  wire        live,        // committed
-    input  wire [29:0] pin,         // {tx1, tx0, sel1, clk1, sel0, clk0}, 5 bits each, 31 = none
-    input  wire [5:0]  used,
-    input  wire [5:0]  val,
-    input  wire [5:0]  od,          // open drain
-    output reg  [14:0] own,
-    output reg  [14:0] out,
-    output reg  [7:0]  oe
+module pin_owner #(
+    parameter N = 17
+) (
+    input  wire           live,         // committed
+    input  wire [N*5-1:0] pin,          // 31 = none
+    input  wire [N-1:0]   used,
+    input  wire [N-1:0]   val,
+    input  wire [N-1:0]   od,           // open drain
+    output reg  [14:0]    own,
+    output reg  [14:0]    out,
+    output reg  [7:0]     oe
 );
-    integer k;
+    // Per pin an and-or over the outputs. (Written this way there is no priority chain: v3_config allows only one owner)
+    integer i, k;
+    reg     hit;
     always @(*) begin
         own = 15'd0;
         out = 15'd0;
         oe  = 8'd0;
-        for (k = 0; k < 6; k = k + 1) begin
-            if (live && used[k] && (pin[k*5 +: 5] < 5'd15)) begin
-                own[pin[k*5 +: 4]] = 1'b1;
-                if (val[k] && !od[k]) out[pin[k*5 +: 4]] = 1'b1;
-                if (!pin[k*5 + 3] && !(od[k] && val[k])) oe[pin[k*5 +: 3]] = 1'b1;
+        hit = 1'b0;
+        for (i = 0; i < 15; i = i + 1)
+            for (k = 0; k < N; k = k + 1) begin
+                hit    = live && used[k] && (pin[k*5 +: 5] == i[4:0]);
+                own[i] = own[i] | hit;
+                out[i] = out[i] | (hit && val[k] && !od[k]);
+                if (i < 8) oe[i[2:0]] = oe[i[2:0]] | (hit && !(od[k] && val[k]));
             end
-        end
     end
 endmodule

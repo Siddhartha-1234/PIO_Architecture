@@ -7,6 +7,7 @@ Python then plays the device on the other side of the protocol pins.
 """
 
 import os
+import re
 
 import cocotb
 from cocotb.clock import Clock
@@ -20,7 +21,9 @@ from pio_asm import (jmp, wait, in_, out, push, pull, mov, irq, set_, error, rep
 # SPI host pins
 CS, SCK, MOSI = 0, 1, 2          # ui bits
 MISO = 7                         # uo bit
-CLK_PS = 20834                   # 48 MHz (even, so both clock halves are equal)
+ROOT = os.environ.get("V3_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+CLOCK_HZ = int(re.search(r"clock_hz:\s*(\d+)", open(os.path.join(ROOT, "info.yaml"), encoding="utf-8").read()).group(1))
+CLK_PS = 2 * round(5e11 / CLOCK_HZ)     # 48 MHz: 20834, 60 MHz: 16666 (even, so both clock halves are equal)
 SPI_HALF = int(os.environ.get("SPI_HALF", "8"))   # clocks per half SCK period (8: SCK = clk/16)
 
 # UART programs, exactly as in ENGINE_EXPLAINED.md
@@ -30,6 +33,8 @@ UART_RX = [0x2020, 0xEA27, 0x4001, 0x0649, 0x4068, 0x8020]             # address
 
 class Host:
     """Plays the RP2350: drives the SPI pins and the input pins ui[3..7]."""
+
+    clock = None                                             # the task that makes the clock
 
     def __init__(self, dut):
         self.dut = dut
@@ -50,7 +55,8 @@ class Host:
         await FallingEdge(self.dut.clk)
 
     async def reset(self):
-        cocotb.start_soon(Clock(self.dut.clk, CLK_PS, unit="ps").start())   # 48 MHz
+        if Host.clock is None or Host.clock.done():          # one clock, also if a test resets the chip a second time
+            Host.clock = cocotb.start_soon(Clock(self.dut.clk, CLK_PS, unit="ps").start())
         self.dut.ena.value = 1
         self.dut.uio_in.value = 0
         self._drive()
@@ -653,7 +659,7 @@ async def test_timeout_stops_and_reports(dut):
     """A timed WAIT or PULL gives up after exactly TLIMIT ticks. Without a handler the SM stops with code 1."""
     host = Host(dut)
     await host.reset()
-    assert (await host.xfer([0x0A, 0]))[1] == 0x30, "design version"
+    assert (await host.xfer([0x0A, 0]))[1] == 0x31, "design version"
     for name, instr in (("WAIT PIN", wait(1, "pin", 0, timed=True)), ("PULL", pull(timed=True)),
                         ("WAIT IRQ", wait(1, "irq", 1, timed=True)), ("WAIT CHANGE", wait_change(timed=True))):
         await host.run(0)

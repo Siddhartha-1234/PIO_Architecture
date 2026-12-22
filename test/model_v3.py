@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ABI = json.load(open(os.path.join(os.environ.get("V3_ROOT", os.path.join(HERE, "..")), "spec", "abi.yaml"), encoding="utf-8"))
 BITS = {r["addr"]: r["mask"] for r in ABI["registers"]}         # the bits that exist
 
-GONE = {0x100: 7, 0x110: 7, 0x200: 3, 0x210: 3, 0x402: 15, 0x406: 15, 0x414: 15, 0x301: 0x7E0, 0x305: 0x7E0, 0x309: 0x7E0, 0x30D: 0x7E0}
+GONE = {0x100: 7, 0x110: 7, 0x200: 3, 0x210: 3, 0x402: 15, 0x406: 15, 0x414: 31, 0x109: 0xFFFF, 0x119: 0xFFFF, 0x206: 3, 0x216: 3, 0x301: 0x7E0, 0x305: 0x7E0, 0x309: 0x7E0, 0x30D: 0x7E0}
 
 
 class Taken:
@@ -117,6 +117,7 @@ class Shifter:
 
     def stop(self):
         self.hold, self.bits, self.on_air = None, [], False  # transmit: bits[0] is on the pin
+        self.keep = self.seen = False                        # keep: a word whose frame ended before anybody sampled it
         self.got, self.leads, self.pipe = [], 0, [False] * 3
         self.done = self.fault = False
 
@@ -127,6 +128,7 @@ class Chip3(Chip):
         self.sm = [Machine(), Machine()]
         self.set = {}
         self.live = self.armed = self.ending = self.attn = False
+        self.checking, self.check_bad = 0, False
         self.result = 0
         self.q, self.streak = [0] * 13, [0] * 13             # glitch filters
         self.seen = 0                                        # the inputs as seen one clock ago
@@ -154,6 +156,8 @@ class Chip3(Chip):
                                            and (at(s + 3) == 2 or at(0x100 + 16 * at(s + 3)) == 1))):
                 return True
             outputs += [at(s + 2)] if role == 1 else []
+            if role == 1 and at(s + 5) >> 1 & 1 and at(s + 2) > 7:
+                return True                                  # open drain on a pin that is only an output (version 3.1)
         same = at(0x200) and at(0x200) == at(0x210) and at(0x204) == at(0x214)
         late = at(0x414) & 1 and (not (at(0x412) | at(0x413)) or at(0x413) >> 15 or at(0x411) >> 15)
         return bool(same or late or max(outputs, default=0) > 14 or len(set(outputs)) < len(outputs) or at(1) == 3
@@ -299,6 +303,14 @@ class Chip3(Chip):
                 elif not is_level:
                     tm.missed = min(tm.missed + 1, 255)
 
+        # a cleared queue (version 3.1) takes the word that waits in the shifter with it. A route clears both its ends
+        cleared = host.get("rst_sm", 0) | host.get("rst_q", 0)
+        flushed = [bool(cleared >> k & 1 or (cleared and route >> (1 - k) & 1)) for k in (0, 1)]
+        # select of a foreign clock (version 3.1): channel 2 begins a frame, channel 3 on the same input, other edge, ends it
+        e2, e3 = at(0x22), at(0x23)
+        framed = e2 & 15 == e3 & 15 and (e2 >> 4 & 3, e3 >> 4 & 3) in ((1, 2), (2, 1))
+        selected, leave = not framed or level[2] == (e2 >> 4 & 1), framed and pulse[3]
+
         pops, puts, faults = set(), {}, 0
         for s, sh in enumerate(self.shift):
             r, base = at(0x200 + 16 * s), 0x200 + 16 * s
@@ -307,27 +319,33 @@ class Chip3(Chip):
             if not armed or abort:
                 sh.stop()
                 continue
+            flush = r == 1 and flushed[que[s]]
             if frozen:
+                if flush:
+                    sh.hold = None
+                    if sh.keep:
+                        sh.keep, sh.bits = False, []
                 continue
             sh.done = sh.fault = False
             if src == 2:
-                start, lead, trail, last_edge, ended = pulse[2], pulse[0], pulse[1], False, False
+                start, lead, trail, last_edge, ended = pulse[2], pulse[0] and selected, pulse[1] and selected, False, False
             else:
                 src &= 1
                 start, lead, trail = started[src], edge[src] and edge[src][0] == "lead", edge[src] and edge[src][0] == "trail"
                 last_edge, ended = trail and edge[src][1], done_t[src]
             if r == 1:
-                old, bits, air = sh.hold, sh.bits, sh.on_air
+                old, bits, air, kept, gone = sh.hold, sh.bits, sh.on_air, sh.keep, src == 2 and leave
+                untouched = len(bits) == width and not sh.seen and not lead
                 if old is None and level_tx[que[s]]:
                     pops.add(que[s])
                     sh.hold = txq[que[s]].words[0]
                 fresh = [(old >> i & 1) for i in range(width)] if old is not None else None
                 if fresh and not order & 1:
                     fresh = fresh[::-1]
-                shiftnow = (lead if cph[s] else trail) and not start
+                shiftnow = (lead if cph[s] else trail) and not start and not kept
                 if src == 2 and air and lead and not bits:
                     sh.fault = True
-                if start and old is None:
+                if start and old is None and not kept:
                     sh.fault = True
                 if len(bits) == 1 and (shiftnow or (cph[s] and last_edge)):
                     sh.done = True
@@ -336,11 +354,24 @@ class Chip3(Chip):
                 elif shiftnow:
                     sh.bits = bits[1:]
                 if start:
-                    sh.on_air, sh.bits = True, []
-                load = fresh and ((start and not cph[s]) or (shiftnow and not last_edge and len(bits) <= 1) or
+                    sh.on_air, sh.bits, sh.keep, sh.seen = True, bits if kept else [], False, False
+                elif air and lead:
+                    sh.seen = True
+                if shiftnow:
+                    sh.seen = False
+                load = fresh and not flush and not gone and ((start and not cph[s] and not kept) or (shiftnow and not last_edge and len(bits) <= 1) or
                                   (air and not cph[s] and not bits and not trail and not start))
                 if load:
                     sh.bits, sh.hold = fresh, None
+                if gone and air:
+                    sh.on_air, sh.keep = False, untouched and not flush
+                    sh.bits = bits if sh.keep else []
+                    sh.done = len(bits) == 1 and bool(sh.seen)
+                    sh.fault = not untouched and bool(bits) and not sh.done
+                elif flush and (kept or (src == 2 and air and untouched)):
+                    sh.keep, sh.bits = False, []
+                if flush:
+                    sh.hold = None
             elif r == 2:
                 sample = trail if cph[s] else lead
                 take = sample if src == 2 else sh.pipe[2]
@@ -364,6 +395,9 @@ class Chip3(Chip):
                                 sh.hold = v
                             else:
                                 sh.fault = True
+                if src == 2 and leave:
+                    sh.fault = bool(sh.got) or sh.fault
+                    sh.got, sh.leads = [], 0
 
         # words that enter the receive queues, and the match units
         for k in (0, 1):
@@ -487,8 +521,12 @@ class Chip3(Chip):
         was_live = live
         if clean:
             self.live = self.armed = self.ending = False
-            self.result = 0
+            self.result = self.checking = 0
         else:
+            if self.checking:
+                self.checking -= 1
+                if not self.checking:
+                    self.live, self.result = not self.check_bad, -1 if self.check_bad else 0      # -1: any refusal
             if self.ending and idle:
                 self.live = self.armed = self.ending = False
                 self.result = 0
@@ -499,12 +537,13 @@ class Chip3(Chip):
                     self.ending, self.result = True, 7
                 else:
                     self.live, self.result = False, 0
-            elif ctl == 1:
+            elif ctl == 1:                                   # version 3.1: the pins are checked one after the other, 17 clocks
+                self.checking = 0
                 if live or self.run & 3 or not at(0) & 1:
                     self.result = 1 if not live and self.run & 3 else 3
                 else:
-                    bad = self.refused()
-                    self.live, self.result = not bad, -1 if bad else 0          # -1: any refusal
+                    self.checking, self.result = 17, 0
+                    self.check_bad = bool(self.refused())
             elif ctl == 2:
                 self.result = 0 if arm_now else 3
                 self.armed = self.armed or arm_now

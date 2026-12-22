@@ -113,9 +113,9 @@ module tb ();
       user_project.u_v3.live, user_project.u_v3.armed, user_project.u_v3.ending, user_project.u_v3.attn,
       user_project.u_v3.u_cfg.result,
       user_project.u_v3.events, user_project.u_v3.over, user_project.u_v3.moves, user_project.u_v3.dropped,
-      user_project.u_v3.missed, user_project.u_v3.ddl_missed, user_project.u_v3.lut_state,
-      user_project.u_v3.t_busy, user_project.u_v3.sh_busy, user_project.u_v3.cap_new, user_project.u_v3.cap_lost,
-      user_project.u_v3.ddl_due, probe_dbg[31:24]};
+      user_project.u_v3.missed[15:0], user_project.u_v3.ddl_missed[7:0], user_project.u_v3.lut_state,
+      user_project.u_v3.t_busy[1:0], user_project.u_v3.sh_busy[1:0], user_project.u_v3.cap_new[1:0], user_project.u_v3.cap_lost[1:0],
+      user_project.u_v3.ddl_due[15:0], probe_dbg[31:24]};
 `endif
 
 endmodule

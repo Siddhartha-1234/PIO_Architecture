@@ -17,6 +17,9 @@ change.
 - Waits with a time limit, error codes, an error address, and a wait for a change on any of 13 input pins.
 - Version 3: two timers, two shifters, four logic tables, two match units, a deadline, input filters, edge capture, a queue route and a
   debugger. They move data between pins and queues without a program, or together with one. All off after a reset. See `docs/v3.md`.
+- Version 3.1: program words with a guard (wait for a combination of events, with a time limit), a sequencer, two event counters, compare with
+  numbers, frames that pass from one queue to the other only with a right CRC, replay of a queue, HDLC stuffing and a four-wire host link. All off
+  after a reset. See `docs/v31.md`.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
 The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 48 MHz.
@@ -36,13 +39,16 @@ SPI commands (first byte after CS_n falls):
 | `07 mask` | Clear IRQ flags |
 | `08 sm 00 00` | Error report: {stopped, error, 0, code[4:0]}, then the program address |
 | `09 mask` | Reset: bits 0-1 = state machines, 2-3 = only their queues, 5 = also their settings, 6 = IRQ flags, 7 = release all pins |
-| `0A 00` | Version (30 hex) |
+| `0A 00` | Version (31 hex) |
 | `0B sm 00 ...` | Fast read: status, hi, lo, status, hi, lo, ... for as long as CS_n stays low |
 | `0C sm hi lo hi lo ...` | Fast write to the transmit queue. Every answer byte = free places. A word was taken if the answer on its `lo` byte is not 0. After the first refused word, send the rest again in a new transaction |
 | `0D addr hi lo hi lo ...` | Fast write of program memory, address as in `01`, counts up |
 | `0E addr 00 00 ...` | Read program memory, address as in `01` (00 = SM0), counts up. Stop that state machine first: while it runs, every answer is 00 |
 | `0F sm 00 00 ...` | Read registers: {stopped, waiting, constant next, running, 0, error[4:0], address[5:0]}, X, Y, ISR, OSR, {ISR bits, OSR bits}, {TX words, RX words}, CRC, pins 15-0, pins 19-16 |
 | `10` to `16` | Version 3: capability table, settings, IRQ set, commit and arm, debugger, event flags. See `docs/v3.md` |
+| `17 addr b3 b2 b1 b0 ...` | Write program words with their guards, address as in `01`, counts up |
+| `18 addr 00 ...` | Read program words with their guards (stopped machines only) |
+| `1C sm`, `1D sm` | Write or read a queue with four data wires. See `docs/v31.md` |
 
 Settings:
 
@@ -55,12 +61,12 @@ Settings:
 | 5 | Long jumps (0), JMP PIN on low (1), autopush (2), errors jump to the error address (3), autopush bits (8:4), JMP PIN tests "end of line" (9), CRC follows IN/OUT PINS,1 (10) |
 | 6, 7, 8 | Error address. Time limit in ticks. Watched pins |
 | 9, 10 | Bit timer: clocks per bit, sample point |
-| 11 | Line: pin (4:0), resync (5), only on falling edges (6), NRZI (7), stuffing (9:8: 1 USB, 2 CAN), differential pair (10), compare sent bits with the line at the sample point (11), transmit pin + 1 (15:12, 0 = the line pin) |
+| 11 | Line: pin (4:0), resync (5), only on falling edges (6), NRZI (7), stuffing (9:8: 1 USB, 2 CAN, 3 HDLC), differential pair (10), compare sent bits with the line at the sample point (11), transmit pin + 1 (15:12, 0 = the line pin) |
 | 12, 13, 14 | CRC polynomial, start value, residue, aligned to bit 15 |
 | 15 | Side-set pin (4:0), on (5), drives the direction (6). Autopull (7), its threshold in bits (12:8, 0 = 16) |
 
 Error codes from the hardware: 1 time limit, 2 CRC, 3 stuffing, 4 bit lost, 5 sent 1 but the line was 0 (lost arbitration),
-6 sent 0 but the line was 1. With side-set on, instruction bit 11 is the pin value and delays are 0 to 15 ticks (0 to 7 for a JMP
+6 sent 0 but the line was 1, 7 a guard stayed false for its whole time limit, 8 a guard that had to be true was false. With side-set on, instruction bit 11 is the pin value and delays are 0 to 15 ticks (0 to 7 for a JMP
 in long-jump mode).
 
 The instruction encoder `test/pio_asm.py` lists every instruction.

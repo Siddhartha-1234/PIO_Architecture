@@ -76,7 +76,7 @@ class Line:
         timer = on and self.bitlen and not edge
         start = 0 if self.check else self.sample             # transmit: with the bus check, bits start at count 0
         event = timer and self.cnt == (start if self.tx else self.sample)
-        stuffed = (self.stuff == 1 and self.run == 6) or (self.stuff == 2 and self.run == 5)
+        stuffed = (self.stuff == 1 and self.run == 6) or (self.stuff >= 2 and self.run == 5)      # 1 USB, 2 CAN, 3 HDLC
         stuff_level = 1 - self.run_val if self.stuff == 2 else 0
         out, was_tx, old_ev = {}, self.tx, self.ev
         load = "tx_load" in do

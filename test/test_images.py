@@ -171,7 +171,7 @@ async def test_loader_refuses(dut):
             assert e.step == step and part in str(e), e
             return e
         raise AssertionError("accepted")
-    await fails(loader.bring_up({**img, "version": 0x21, "v3": []} | {"version": 0x31}), "probe", "version 30")
+    await fails(loader.bring_up({**img, "v3": []} | {"version": 0x32}), "probe", "version 31")
     await fails(loader.bring_up({**img, "profile": 1}), "probe", "profile is 0002")
     assert await host.get(0x100) == 0, "nothing was written"
     regs = [[a, 9 if a == 0x202 else v] for a, v in img["v3"]]

@@ -1,8 +1,8 @@
 {
  "comment": "One description of the V3 interface. JSON is also valid YAML. tests/test_abi.py compares it with the chip.",
- "abi": "3.0",
- "version": 48,
- "map_revision": 1,
+ "abi": "3.1",
+ "version": 49,
+ "map_revision": 2,
  "commands": {
   "load_word": 1,
   "setting": 2,
@@ -25,7 +25,11 @@
   "set_irq": 19,
   "control": 20,
   "debug": 21,
-  "clear_events": 22
+  "clear_events": 22,
+  "load_wide": 23,
+  "read_wide": 24,
+  "quad_push": 28,
+  "quad_read": 29
  },
  "control": {
   "disarm": 0,
@@ -63,7 +67,15 @@
   "khz",
   "map_revision",
   "shifter_width",
-  "profile"
+  "profile",
+  "guard_rows_events",
+  "sequencer_states",
+  "frame_buffer_bytes",
+  "pulse_channels",
+  "features_v31",
+  "compare_counters",
+  "deadlines",
+  "guarded_words"
  ],
  "events": {
   "edge0": 0,
@@ -324,7 +336,7 @@
   {
    "addr": 263,
    "name": "timer0_trigger",
-   "mask": 15,
+   "mask": 31,
    "block": "timer"
   },
   {
@@ -378,7 +390,7 @@
   {
    "addr": 279,
    "name": "timer1_trigger",
-   "mask": 15,
+   "mask": 31,
    "block": "timer"
   },
   {
@@ -408,7 +420,7 @@
   {
    "addr": 515,
    "name": "shifter0_clock",
-   "mask": 3,
+   "mask": 7,
    "block": "shifter"
   },
   {
@@ -444,7 +456,7 @@
   {
    "addr": 531,
    "name": "shifter1_clock",
-   "mask": 3,
+   "mask": 7,
    "block": "shifter"
   },
   {
@@ -594,7 +606,7 @@
   {
    "addr": 1044,
    "name": "deadline_ctl",
-   "mask": 15,
+   "mask": 31,
    "block": "deadline"
   },
   {
@@ -614,6 +626,30 @@
    "name": "debug_mode",
    "mask": 3,
    "block": "debug"
+  },
+  {
+   "addr": 265,
+   "name": "timer0_fraction",
+   "mask": 65535,
+   "block": "timer0"
+  },
+  {
+   "addr": 281,
+   "name": "timer1_fraction",
+   "mask": 65535,
+   "block": "timer1"
+  },
+  {
+   "addr": 518,
+   "name": "shifter0_parallel",
+   "mask": 3,
+   "block": "shifter0"
+  },
+  {
+   "addr": 534,
+   "name": "shifter1_parallel",
+   "mask": 3,
+   "block": "shifter1"
   }
  ],
  "status": {

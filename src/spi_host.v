@@ -25,7 +25,7 @@
 //                        bits 2, 3 = only empty the queues of state machine 0, 1, which runs on,
 //                        bit 5 = also put the settings of the machines in bits 0, 1 back to the defaults,
 //                        bit 6 = clear the IRQ flags, bit 7 = outputs low, pins released
-//   0A xx                read the design version (21 hex = v2.1, 20 = v2.0; v1 answers 00)
+//   0A xx                read the design version (31 hex = v3.1, 30 = v3, 21 = v2.1, 20 = v2.0; v1 answers 00)
 //   10 index 00 00       read word "index" of the capability table (answered on the last two bytes)
 //   11 ah al dh dl       write one V3 setting          12 ah al 00 00   read a V3 setting or status word
 //   13 mask              set IRQ flags                 14 op            0 disarm, 1 commit, 2 arm, 3 abort, 4 clear settings
@@ -50,6 +50,24 @@
 //                        {stopped, waiting, constant next, running, 0, error code[4:0], address[5:0]}, X, Y, ISR, OSR,
 //                        {bits in ISR, bits shifted out of OSR}, {words in TX queue, words in RX queue}, CRC,
 //                        pins 15..0, pins 19..16, then six words of 0 and again from the start
+//   17 addr {b3 b2 b1 b0} fast write of whole 32-bit program words, most significant byte first, addr as in command 01.
+//                        A word lands only when its 4 bytes are complete, and only in machines that are stopped
+//                        (command 03 or debugger). A running one keeps its word and the conflict flag is raised.
+//                        (01 and 0D write 0 to the upper half, 0E answers the lower half)
+//   18 addr {xx xx xx xx} fast read of whole 32-bit program words, addr as in command 0E, only while the machine is stopped
+//   1C sm {4 SCK a word} write to the transmit queue of sm over four wires. Command and sm come on MOSI as always, then
+//                        4 bits per SCK, high nibble first: MOSI = bit 0, pins 5, 6, 7 = bits 1, 2, 3 of the nibble.
+//                        MISO answers during each word, in 4 bits, the free places before this word. 0 = this word
+//                        and the rest of the transaction are not taken
+//   1D sm {n, n words}   read of the receive queue of sm over four wires, high nibble first: MISO = bit 0, pins 5, 6, 7 =
+//                        bits 1, 2, 3. The first nibble is the number n of words that follow (0 to 8), then n words of
+//                        4 nibbles, then the next n, ... A word leaves the queue with the SCK edge that reads its last
+//                        nibble, so the host may stop anywhere: what it did not read completely stays in the queue.
+//                        Never drive pins 5 to 7 from outside in this command.
+//                        In 1C and 1D the chip answers FF during byte sm if it lends the pins. 00 = a V3 block owns one of them:
+//                        the host must not drive them and ends the command. Otherwise the chip lets go of pins 5 to 7 after the command byte and has them back after CS_n
+//                        rises. In 1C the host drives them from the falling edge after byte sm until CS_n rises
+//                        (17, 18, 1C, 1D: a stop inside a word or before byte 1 is complete raises the frame error flag)
 
 `default_nettype none
 
@@ -72,7 +90,8 @@ module spi_host #(
     // Receive queues (for command 05)
     input  wire [NUM_SM*16-1:0] rxq_data,
     input  wire [NUM_SM-1:0]    rxq_empty,
-    output reg  [NUM_SM-1:0]    rxq_pop,
+    output reg  [NUM_SM-1:0]    rxq_pop,        // only for a word that was announced: do not block it any more
+    output wire [NUM_SM-1:0]    rxq_hold,       // this pop is promised, let it through although rx_block is 1
 
     // Error reports (command 08)
     input  wire [NUM_SM*8-1:0]  err_byte,
@@ -82,9 +101,9 @@ module spi_host #(
     input  wire [NUM_SM*4-1:0]  txq_level,
     output reg  [NUM_SM-1:0]    rb_mem_sel,     // one clock: this memory reads at rb_addr, its machine is stopped
     output wire [AW-1:0]        rb_addr,
-    input  wire [15:0]          rb_mem_word,
+    input  wire [31:0]          rb_mem_word,
     output wire [NUM_SM-1:0]    rb_sm_sel,
-    input  wire [15:0]          rb_reg_word,
+    input  wire [15:0]          rb_reg_word,    // commands 1C, 1D read word 6 too: bits 3:0 = words in the RX queue
 
     // Reset (command 09), one-cycle strobes
     output reg  [NUM_SM-1:0]    rst_sm,
@@ -92,10 +111,10 @@ module spi_host #(
     output reg  [NUM_SM-1:0]    rst_q,
     output reg                  rst_pins,
 
-    // Program memory write (command 01)
+    // Program memory write (commands 01, 0D, 17)
     output reg  [NUM_SM-1:0]    imem_we,
     output reg  [AW-1:0]        imem_addr,
-    output reg  [15:0]          imem_data,
+    output reg  [31:0]          imem_data,
 
     // State machine settings (command 02)
     output reg  [NUM_SM-1:0]    cfg_we,
@@ -111,6 +130,13 @@ module spi_host #(
 
     // IRQ clear (command 07)
     output reg  [1:0]           irq_clr,
+
+    // Four wires (commands 1C, 1D): pins 7:5 = lines 3:1. Line 0 is MOSI or MISO
+    input  wire [2:0]           quad_in,        // raw
+    output wire [2:0]           quad_out,
+    output wire                 quad_oe,        // the chip drives pins 7:5 with quad_out
+    output reg                  quad_on,        // pins 7:5 are borrowed: nothing else may drive them
+    input  wire                 quad_free,      // no V3 block owns pins 7:5 (must not depend on quad_on)
 
     // Version 3 (commands 10 to 16)
     input  wire                 attn,           // level on MISO while CS_n is high (0 unless switched on)
@@ -130,27 +156,32 @@ module spi_host #(
     output reg                  ev_ack,         // command 16: x_data = flags to clear
     output reg                  clean,          // command 09 E3: everything back to the start
     output reg                  denied,         // the host tried to use a queue end that is not its own
-    output reg                  bad_frame       // a command 10 to 16 with too few or too many bytes, or 17 to FF
+    output reg                  bad_frame       // a command 10 to 16 with too few or too many bytes, or unknown
 );
 
     // ------------------------------------------------------------------
     // Synchronise the SPI pins and find SCK edges
     // ------------------------------------------------------------------
-    localparam VERSION = 8'h30;
+    localparam VERSION = 8'h31;
 
     reg [2:0] sck_s;
     reg [1:0] cs_s;
     reg [1:0] mosi_s;
+    reg [2:0] q_s0, q_s1;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             sck_s  <= 3'b000;
             cs_s   <= 2'b11;
             mosi_s <= 2'b00;
+            q_s0   <= 3'd0;
+            q_s1   <= 3'd0;
         end else begin
             sck_s  <= {sck_s[1:0], sck};
             cs_s   <= {cs_s[0], cs_n};
             mosi_s <= {mosi_s[0], mosi};
+            q_s0   <= quad_in;
+            q_s1   <= q_s0;
         end
     end
 
@@ -180,7 +211,11 @@ module spi_host #(
     reg [AW-1:0] wr_addr;   // commands 0D to 0F: address of the next word
 
     wire [7:0] rx_byte = {shift_in, mosi_bit};   // complete byte on the 8th rising edge
-    wire       byte_done = sck_rise && (bit_cnt == 3'd7);
+    reg        q_run;       // commands 1C, 1D: the four-wire part has begun, no more bytes
+    reg [1:0]  w_n;         // commands 17, 18: byte of the word; 1C, 1D: nibble of the word
+    reg [3:0]  q_left;      // command 1D: words announced and not yet read
+    reg        q_hdr;       // command 1D: the nibble on the wires now is a number of words
+    wire       byte_done = sck_rise && (bit_cnt == 3'd7) && !q_run;
 
     assign miso = selected ? tx_shift[7] : attn;
 
@@ -224,14 +259,17 @@ module spi_host #(
                 er_byte = err_byte[k*8 +: 8];
                 er_pc   = {{(8-AW){1'b0}}, sm_pc[k*AW +: AW]};
             end
-            if (rd_sm_onehot[k] && !rxq_empty[k] && !rx_block[k]) begin
+            // rx_block and an empty queue only count when a word is announced. After that the word is promised:
+            // a halt by the debugger in between changes neither the word nor its pop
+            if (rd_sm_onehot[k]) begin
                 rd_word_r  = rev[k] ? rev16(rxq_data[k*16 +: 16]) : rxq_data[k*16 +: 16];
-                rd_valid_r = 1'b1;
+                rd_valid_r = !rxq_empty[k] && !rx_block[k];
             end
         end
     end
     assign rd_word  = rd_word_r;
     assign rd_valid = rd_valid_r;
+    assign rxq_hold = rxq_pop;
 
     // Commands 0C to 0F
     reg [3:0] tx_free;          // places in the transmit queue of the named state machine for this transaction
@@ -244,6 +282,11 @@ module spi_host #(
 
     wire is_wr   = (cmd == 8'h0C) || (cmd == 8'h0D);
     wire is_rb   = (cmd == 8'h0E) || (cmd == 8'h0F);
+    wire is_w32  = (cmd == 8'h17);
+    wire is_r32  = (cmd == 8'h18);
+    wire is_quad = (cmd == 8'h1C) || (cmd == 8'h1D);
+    wire q_rd    = q_run &&  cmd[0];
+    wire q_wr    = q_run && !cmd[0];
 
     assign rb_addr    = wr_addr;
     assign rb_sm_sel  = b1_onehot;
@@ -254,10 +297,43 @@ module spi_host #(
     wire [NUM_SM-1:0] rb_take;
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_rb
-            assign rb_take[s] = (cmd == 8'h0E) && (!run_mask[s] || dbg_halted[s]) &&
+            assign rb_take[s] = ((cmd == 8'h0E) || is_r32) && (!run_mask[s] || dbg_halted[s]) &&
                                 ((rb_which == s + 1) || ((s == 0) && (rb_which == 2'd0)));
         end
     endgenerate
+
+    // Command 17: a word is complete. Memories of machines that run do not take it
+    wire              w32_done = byte_done && is_w32 && (byte_idx >= 3'd2) && (w_n == 2'd3);
+    wire [NUM_SM-1:0] mem_stop = ~run_mask[NUM_SM-1:0] | dbg_halted;
+
+    // Command 18 fetches the word again for each of its bytes, that saves a buffer
+    reg [7:0] rb_byte;
+    always @(*) begin
+        case (w_n)
+            2'd0:    rb_byte = rb_mem_word[31:24];
+            2'd1:    rb_byte = rb_mem_word[23:16];
+            2'd2:    rb_byte = rb_mem_word[15:8];
+            default: rb_byte = rb_mem_word[7:0];
+        endcase
+    end
+
+    // Commands 1C, 1D. The number of words in the receive queue comes from the register read port (word 6 of
+    // command 0F). The word itself stays at the head of its queue until its last nibble is read, so it needs no copy.
+    // tx_shift[7:4] holds the nibble on the wires
+    wire [3:0] q_nib_in = {q_s1, mosi_bit};
+    wire [3:0] q_avail  = (|(b1_onehot & ~rx_block) && !wr_stop) ? rb_reg_word[3:0] : 4'd0;
+    reg  [3:0] q_nib;
+    always @(*) begin
+        case (w_n)
+            2'd0:    q_nib = rd_word[15:12];
+            2'd1:    q_nib = rd_word[11:8];
+            2'd2:    q_nib = rd_word[7:4];
+            default: q_nib = rd_word[3:0];
+        endcase
+        if (q_left == 4'd0) q_nib = q_avail;
+    end
+    assign quad_out = tx_shift[6:4];
+    assign quad_oe  = q_rd & quad_on & ~cs_n;       // the raw CS_n: the pins are free as soon as the host ends the command
 
     // Commands 10 to 16: number of the last byte, and whether this transaction was one of them
     reg        x_go;            // the word asked for with x_rd is on x_word now
@@ -297,7 +373,9 @@ module spi_host #(
             if (!selected) begin
                 x_over <= 1'b0;
                 // byte_idx, bit_cnt still hold what this transaction had, for one clock
-                if (((byte_idx != 3'd0) && is_x) && (!x_known || x_over || (bit_cnt != 3'd0) || (byte_idx != x_last + 3'd1)))
+                if (((byte_idx != 3'd0) && is_x) && ((bit_cnt != 3'd0) ||
+                    ((is_w32 || is_r32 || is_quad) ? ((byte_idx == 3'd1) || (w_n != 2'd0))
+                                                   : (!x_known || x_over || (byte_idx != x_last + 3'd1)))))
                     bad_frame <= 1'b1;
             end else if (byte_done) begin
                 if (is_x && (byte_idx > x_last)) x_over <= 1'b1;
@@ -331,6 +409,8 @@ module spi_host #(
                 if (((cmd == 8'h05) || (cmd == 8'h0B)) && (byte_idx == 3'd1)) denied <= |(rd_sm_onehot & rx_block);
                 if (((cmd == 8'h04) && (byte_idx == 3'd3)) || ((cmd == 8'h0C) && (byte_idx >= 3'd2) && wr_lo))
                     denied <= |(b1_onehot & tx_block);
+                if (is_quad && (byte_idx == 3'd1)) denied <= !quad_free || |(rd_sm_onehot & (cmd[0] ? rx_block : tx_block));
+                if (w32_done) denied <= |(mem_sel & ~mem_stop);
             end
         end
     end
@@ -358,7 +438,12 @@ module spi_host #(
             rd_lo     <= 8'd0;
             imem_we   <= {NUM_SM{1'b0}};
             imem_addr <= {AW{1'b0}};
-            imem_data <= 16'd0;
+            imem_data <= 32'd0;
+            q_run     <= 1'b0;
+            w_n       <= 2'd0;
+            q_left    <= 4'd0;
+            q_hdr     <= 1'b0;
+            quad_on   <= 1'b0;
             cfg_we    <= {NUM_SM{1'b0}};
             cfg_sel   <= 4'd0;
             cfg_data  <= 16'd0;
@@ -388,9 +473,9 @@ module spi_host #(
             // Commands 0E, 0F: the address was set one clock ago, the word is ready. Well before the next
             // falling edge of SCK
             if (rb_go) begin
-                tx_next <= (cmd == 8'h0E) ? rb_mem_word[15:8] : rb_reg_word[15:8];
+                tx_next <= is_r32 ? rb_byte : (cmd == 8'h0E) ? rb_mem_word[15:8] : rb_reg_word[15:8];
                 rd_lo   <= (cmd == 8'h0E) ? rb_mem_word[7:0]  : rb_reg_word[7:0];
-                wr_addr <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
+                if (!is_r32 || (w_n == 2'd3)) wr_addr <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
             end
 
             if (x_go) begin                         // commands 10, 12
@@ -405,6 +490,10 @@ module spi_host #(
                 wr_stop  <= 1'b0;
                 tx_shift <= 8'd0;
                 tx_load  <= 1'b0;
+                q_run    <= 1'b0;
+                w_n      <= 2'd0;
+                q_left   <= 4'd0;
+                quad_on  <= 1'b0;
             end else begin
                 // MISO changes ONLY on falling edges of SCK (SPI mode 0).
                 // The falling edge just after a byte ends loads the next reply byte;
@@ -412,17 +501,45 @@ module spi_host #(
                 // (Loading it at byte_done, ~60 ns after a RISING edge, broke the hold time of the
                 //  previous byte's last bit for hosts that sample slightly after the edge, e.g. the ESP32.)
                 if (sck_fall) begin
-                    if (tx_load) begin
-                        tx_shift <= tx_next;
+                    if (q_rd) begin                          // command 1D: the next nibble
+                        tx_shift <= {q_nib[0], q_nib[3:1], 4'd0};
+                        q_hdr    <= (q_left == 4'd0);
+                        if (q_left == 4'd0) q_left <= q_avail;
+                    end else if (q_wr && (w_n == 2'd0)) begin // command 1C: a new word. Is there a place?
+                        tx_shift <= {tx_free, 4'd0};
+                        wr_ok    <= (tx_free != 4'd0);
+                        wr_stop  <= (tx_free == 4'd0);
+                    end else if (q_wr) begin
+                        tx_shift <= {tx_shift[6:0], 1'b0};
+                    end else if (tx_load) begin
+                        tx_shift <= x_go ? x_word[15:8] : tx_next;   // x_go: the word came just now (SCK high for 2 clocks)
                         tx_load  <= 1'b0;
                     end else if (bit_cnt != 3'd0) begin
                         tx_shift <= {tx_shift[6:0], 1'b0};
                     end
                 end
 
-                if (sck_rise) begin
+                if (sck_rise && !q_run) begin
                     shift_in <= rx_byte[6:0];
                     bit_cnt  <= bit_cnt + 3'd1;
+                end
+
+                // Commands 1C, 1D: one nibble per SCK
+                if (sck_rise && q_wr) begin
+                    w_n           <= w_n + 2'd1;
+                    b2            <= {b2[3:0], shift_in[6:3]};
+                    shift_in[6:3] <= q_nib_in;
+                    if ((w_n == 2'd3) && wr_ok) begin
+                        txq_push <= b1_onehot;
+                        txq_data <= {b2, shift_in[6:3], q_nib_in};
+                    end
+                end
+                if (sck_rise && q_rd && !q_hdr) begin
+                    w_n <= w_n + 2'd1;
+                    if (w_n == 2'd3) begin                   // the host has the whole word
+                        rxq_pop <= b1_onehot;
+                        q_left  <= q_left - 4'd1;
+                    end
                 end
 
                 if (byte_done) begin
@@ -435,21 +552,27 @@ module spi_host #(
                     case (byte_idx)
                         3'd0: begin
                             cmd <= rx_byte;
+                            quad_on <= ((rx_byte == 8'h1C) || (rx_byte == 8'h1D)) && quad_free;
+                            if (((rx_byte == 8'h1C) || (rx_byte == 8'h1D)) && quad_free) tx_next <= 8'hFF;
                             if (rx_byte == 8'h06) tx_next <= status;
                             if (rx_byte == 8'h0A) tx_next <= VERSION;
                         end
                         3'd1: begin
                             b1      <= rx_byte;
                             wr_lo   <= 1'b0;
-                            wr_addr <= (cmd == 8'h0F) ? {AW{1'b0}} : rx_byte[AW-1:0];
-                            rb_go   <= is_rb;
+                            wr_addr <= (cmd == 8'h0F) ? {AW{1'b0}} : is_quad ? {{(AW-3){1'b0}}, 3'd6} : rx_byte[AW-1:0];
+                            rb_go   <= is_rb || is_r32;
+                            if (is_quad) begin
+                                q_run   <= 1'b1;
+                                wr_stop <= !quad_on;
+                            end
                             rb_mem_sel <= rb_take;
                             if (cmd == 8'h0C) tx_next <= {4'd0, tx_free};
                             case (cmd)
                                 8'h03: run_mask <= rx_byte;
                                 8'h05: begin
-                                    tx_next  <= rd_word[15:8];
-                                    rd_lo    <= rd_word[7:0];
+                                    tx_next  <= rd_valid ? rd_word[15:8] : 8'd0;
+                                    rd_lo    <= rd_valid ? rd_word[7:0]  : 8'd0;
                                     if (rd_valid) rxq_pop <= rd_sm_onehot;
                                 end
                                 8'h07: irq_clr <= rx_byte[1:0];
@@ -482,7 +605,7 @@ module spi_host #(
                                 8'h01: begin
                                     imem_we   <= mem_sel;
                                     imem_addr <= b1[AW-1:0];
-                                    imem_data <= {b2, rx_byte};
+                                    imem_data <= {16'd0, b2, rx_byte};
                                 end
                                 8'h04: begin
                                     txq_push <= b1_onehot;
@@ -516,7 +639,7 @@ module spi_host #(
                         end else begin
                             imem_we   <= mem_sel;
                             imem_addr <= wr_addr;
-                            imem_data <= {b2, rx_byte};
+                            imem_data <= {16'd0, b2, rx_byte};
                             wr_addr   <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
                         end
                     end
@@ -528,6 +651,21 @@ module spi_host #(
                             rb_go      <= 1'b1;
                             rb_mem_sel <= rb_take;
                         end
+                    end
+
+                    // Commands 17, 18: 4 bytes a word
+                    if ((is_w32 || is_r32) && (byte_idx >= 3'd2)) w_n <= w_n + 2'd1;
+                    if (is_w32 && (byte_idx >= 3'd2)) begin
+                        imem_data <= {imem_data[23:0], rx_byte};
+                        if (w_n == 2'd3) begin
+                            imem_we   <= mem_sel & mem_stop;
+                            imem_addr <= wr_addr;
+                            wr_addr   <= wr_addr + {{(AW-1){1'b0}}, 1'b1};
+                        end
+                    end
+                    if (is_r32 && (byte_idx >= 3'd2)) begin
+                        rb_go      <= 1'b1;
+                        rb_mem_sel <= rb_take;
                     end
 
                     if ((cmd == 8'h0B) && (byte_idx >= 3'd2)) begin

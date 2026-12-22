@@ -37,10 +37,16 @@ module pio_pins #(
     input  wire [38:0]          flt_len,
     output wire [12:0]          view,      // the inputs as the engine sees them
     output wire [12:0]          view_old,  // one clock older
+    output wire [12:0]          raw,       // before the glitch filter
     input  wire [14:0]          own,
     input  wire [14:0]          own_out,
     input  wire [7:0]           own_oe,
     input  wire                 release_,  // abort: let go of the owned pins 0-7 now
+
+    // Version 3.1: the host borrows pins 7:5 as lines 3:1 of its four-wire link (commands 1C, 1D)
+    input  wire                 quad_on,
+    input  wire                 quad_oe,
+    input  wire [2:0]           quad_out,
 
     output wire [12:0]          pins_chg,  // inputs that changed in this cycle: [7:0] pins 0-7, [12:8] pins 15-19
 
@@ -105,10 +111,11 @@ module pio_pins #(
 
     assign pins_in  = {12'd0, view[12:8], pin_out[14:8], view[7:0]};
     assign view_old = sync3;
+    assign raw      = sync2;
     assign pins_chg = view ^ sync3;
 
     assign uo_pins = pin_out[14:8];
-    assign uio_out = pin_out[7:0];
-    assign uio_oe  = pin_dir[7:0];
+    assign uio_out = {quad_on ? quad_out : pin_out[7:5], pin_out[4:0]};
+    assign uio_oe  = {quad_on ? {3{quad_oe}} : pin_dir[7:5], pin_dir[4:0]};
 
 endmodule

@@ -31,6 +31,13 @@
 // Transmit pin (v2.1). Normally the line pin sends and receives. A transceiver has two wires: then the line pin
 //   is the receive wire, and setting 11 bits 15:12 = transmit pin + 1 (pins 0..14, 0 = the line pin).
 //
+// HDLC stuffing (v3.1, code 3). A 0 is inserted after five 1s. A sixth received 1 raises error 3.
+//
+// Lease (v3.1). While ls_on is high the unit belongs to the fabric: it runs whether or not the state machine
+//   does, takes its commands from the ls_ ports and ignores those of the state machine, also its reset.
+//   The state machine then sees no bit events and no line errors. The unit feeds the CRC by itself:
+//   with every loaded bit when sending, with every taken data bit when receiving.
+//
 // CRC. A serial shift register, fed with every IN LINE / OUT LINE bit in the
 //   order the bits are on the wire. Polynomial, start value and residue are
 //   aligned to bit 15, so any width from 1 to 16 works.
@@ -40,35 +47,47 @@
 module pio_line (
     input  wire        clk,
     input  wire        rst_n,
-    input  wire        clr,         // state machine reset: forget everything except the settings
+    input  wire        clr_i,       // state machine reset: forget everything except the settings
     input  wire        rst_cfg,     // settings back to their defaults
-    input  wire        en,          // the state machine runs
+    input  wire        en_i,        // the state machine runs
 
     input  wire [31:0] pins_in,
     output reg  [31:0] pin_mask,    // pins driven by the transmitter in this cycle
     output reg  [31:0] pin_val,
 
     // From the state machine, one-cycle strobes
-    input  wire        ev_take,     // WAIT BIT, IN LINE or OUT LINE used the event
-    input  wire        ev_forget,   // CLEAR EVENTS
-    input  wire        go_rx,       // LINE RX: start receiving with this bit
-    input  wire        go_tx,       // LINE TX: start transmitting
-    input  wire        tx_load,     // OUT LINE: the next bit to send
-    input  wire        tx_bit,
-    input  wire        crc_start,   // CRC START
-    input  wire        crc_feed,    // one bit for the CRC
-    input  wire        crc_bit,
+    input  wire        ev_take_i,   // WAIT BIT, IN LINE or OUT LINE used the event
+    input  wire        ev_forget_i, // CLEAR EVENTS
+    input  wire        go_rx_i,     // LINE RX: start receiving with this bit
+    input  wire        go_tx_i,     // LINE TX: start transmitting
+    input  wire        tx_load_i,   // OUT LINE: the next bit to send
+    input  wire        tx_bit_i,
+    input  wire        crc_start_i, // CRC START
+    input  wire        crc_feed_i,  // one bit for the CRC
+    input  wire        crc_bit_i,
 
     // To the state machine
-    output reg         ev,          // a bit event waits
+    output wire        ev_o,        // a bit event waits
     output reg         rx_bit,      // the data bit of that event
     output reg         line_end,    // both lines of the pair were low at that event (USB: end of packet)
-    output reg         stuff_err,
-    output reg         lost_err,
-    output reg         bus_err,     // the line did not follow the transmitter
+    output wire        stuff_err_o,
+    output wire        lost_err_o,
+    output wire        bus_err_o,   // the line did not follow the transmitter
     output reg         bus_sent,    // the level it had sent
     output reg  [15:0] crc,
     output wire        crc_ok,
+
+    // Lease to the fabric (version 3.1). The results rx_bit, line_end, crc and crc_ok are shared.
+    input  wire        ls_on,
+    input  wire        ls_go_rx,
+    input  wire        ls_go_tx,
+    input  wire        ls_load,     // hand over ls_bit for sending
+    input  wire        ls_bit,
+    input  wire        ls_take,     // the bit event was used
+    input  wire        ls_crc_start,
+    output wire        ls_ev,
+    output wire        ls_err,
+    output wire        ls_room,     // sending, and a bit can be loaded
 
     // Settings 9..14
     input  wire        cfg_we,
@@ -85,7 +104,8 @@ module pio_line (
     reg        resync;       // 11, bit 5      restart the counter on every change of the pin
     reg        fall_only;    // 11, bit 6      ... only when it falls (CAN)
     reg        nrzi;         // 11, bit 7      0 = change, 1 = no change
-    reg [1:0]  stuff;        // 11, bits 9:8   0 = none, 1 = a 0 after six 1s (USB), 2 = the opposite after five equal (CAN)
+    reg [1:0]  stuff;        // 11, bits 9:8   0 = none, 1 = a 0 after six 1s (USB), 2 = the opposite after five equal (CAN),
+                         //                3 = a 0 after five 1s (HDLC)
     reg        diff;         // 11, bit 10     pin+1 carries the inverse
     reg        check;        // 11, bit 11     compare every sent bit with the line
     reg [3:0]  tx_sel;       // 11, bits 15:12 transmit pin + 1 (0 = the line pin)
@@ -100,13 +120,36 @@ module pio_line (
     reg        tx_mode;
     reg        last;         // line level at the previous bit
     reg        lvl_d;        // line level one clock ago
-    reg [2:0]  run;          // stuffing: 1s in a row (USB) or equal bits in a row (CAN)
+    reg [2:0]  run;          // stuffing: 1s in a row (USB, HDLC) or equal bits in a row (CAN)
     reg        run_val;      // CAN: the value of those equal bits
     reg        full;         // transmit: a bit waits for its bit event
     reg        hold;
     reg        active;       // receive: inside a message. Transmit: at least one bit was handed over
     reg        gap;          // transmit: a bit time passed without a bit
     reg        driven;       // transmit: the bit that is on the line now came from this unit
+
+    reg        ev, stuff_err, lost_err, bus_err;
+
+    // Who commands the unit: the state machine, or the fabric that leased it
+    wire en        = ls_on || en_i;
+    wire clr       = clr_i && !ls_on;
+    wire ev_take   = ls_on ? ls_take : ev_take_i;
+    wire ev_forget = ev_forget_i && !ls_on;
+    wire go_rx     = ls_on ? ls_go_rx : go_rx_i;
+    wire go_tx     = ls_on ? ls_go_tx : go_tx_i;
+    wire tx_load   = ls_on ? ls_load : tx_load_i;
+    wire tx_bit    = ls_on ? ls_bit : tx_bit_i;
+    wire crc_start = ls_on ? ls_crc_start : crc_start_i;
+    wire crc_feed  = ls_on ? (ls_load || (ls_take && ev && !line_end && !tx_mode)) : crc_feed_i;
+    wire crc_bit   = ls_on ? (ls_load ? ls_bit : rx_bit) : crc_bit_i;
+
+    assign ev_o        = ev && !ls_on;
+    assign stuff_err_o = stuff_err && !ls_on;
+    assign lost_err_o  = lost_err && !ls_on;
+    assign bus_err_o   = bus_err && !ls_on;
+    assign ls_ev       = ev;
+    assign ls_err      = stuff_err || lost_err || bus_err;
+    assign ls_room     = tx_mode && !full;
 
     wire lvl     = pins_in[pin];
     wire lvl2    = pins_in[pin + 5'd1];
@@ -121,7 +164,7 @@ module pio_line (
     wire mismatch   = at_smp && tx_mode && check && driven && !bus_err && (lvl != last);
 
     // Stuffing: is the bit at this event a stuff bit?
-    wire stuff_now = ((stuff == 2'd1) && (run == 3'd6)) || ((stuff == 2'd2) && (run == 3'd5));
+    wire stuff_now = ((stuff == 2'd1) && (run == 3'd6)) || (stuff[1] && (run == 3'd5));
     wire stuff_bit = (stuff == 2'd2) ? ~run_val : 1'b0;
 
     // Receive: the bit on the line

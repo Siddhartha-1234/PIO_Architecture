@@ -25,14 +25,14 @@ MASKS = {0: 1, 1: 3, 2: 0xFFFF, 3: 3, **{0x10 + i: 7 for i in range(13)}, **{0x2
          0x500: 0x803F, 0x501: 0x803F, 0x502: 3}
 FAB = {}
 for _t in (0x100, 0x110):
-    FAB.update({_t + i: m for i, m in enumerate((7, 0xFFFF, 0xFFFF, 31, 31, 255, 255, 15, 7))})
+    FAB.update({_t + i: m for i, m in enumerate((7, 0xFFFF, 0xFFFF, 31, 31, 255, 255, 31, 7, 0xFFFF))})
 for _s in (0x200, 0x210):
-    FAB.update({_s + i: m for i, m in enumerate((3, 31, 31, 3, 1, 7))})
+    FAB.update({_s + i: m for i, m in enumerate((3, 31, 31, 7, 1, 7, 3))})
 for _l in range(4):
     FAB.update({0x300 + 4 * _l: 0x7FFF, 0x301 + 4 * _l: 0x07FF, 0x302 + 4 * _l: 0xFFFF})
 for _m in (0x400, 0x404):
     FAB.update({_m: 0xFFFF, _m + 1: 0xFFFF, _m + 2: 15})
-FAB.update({0x410: 0xFFFF, 0x411: 0xFFFF, 0x412: 0xFFFF, 0x413: 0xFFFF, 0x414: 15})
+FAB.update({0x410: 0xFFFF, 0x411: 0xFFFF, 0x412: 0xFFFF, 0x413: 0xFFFF, 0x414: 31})
 if not NOFAB:
     MASKS.update(FAB)
 
@@ -42,12 +42,12 @@ async def test_discovery(dut):
     """Item 5: version and capability table."""
     host = V3Host(dut)
     await host.reset()
-    assert (await host.xfer([0x0A, 0]))[1] == 0x30
-    want = [0x0300, 0x0202, 0x0040, 0x1008, 0x0202, 0x0404, 0x0D08, 0x03FF, 0x0039, 0xBB80, 0x0001, 0x0010, 0x0002]
-    if NOFAB:
-        want[4:6], want[7:9], want[11:13] = [0, 0], [0x037F, 0x0020], [0, 1]
-    got = [await host.cap(i) for i in range(14)]
-    assert got == want + [0], [hex(v) for v in got]
+    assert (await host.xfer([0x0A, 0]))[1] == 0x31
+    want = [0x0310, 0x0202, 0x0040, 0x2008, None, 0x0404, 0x0D08, 0x03FF, 0x0039, 0xBB80, 0x0002, 0x0010, 0x0002]
+    got = [await host.cap(i) for i in range(13)]
+    assert got[4] in (0x0202, 0x0303, 0x0404)                # the size words (04 and 0D to 14): test_v31.py
+    want[4] = got[4]
+    assert got == want and await host.cap(0x15) == 0, [hex(v) for v in got]
 
 
 @cocotb.test()
@@ -66,7 +66,7 @@ async def test_settings_bank(dut):
         assert got == values[a] & m, f"{a:04x}: {got:04x}, wrote {values[a]:04x}, mask {m:04x}"
     for a in list(MASKS)[::5]:
         assert await host.get(0x4000 + a) == values[a] & MASKS[a]
-    for a in (0x4, 0x1D, 0x28, 0x503, 0x600, 0x109, 0x303, 0x403, 0x415, 0x4000, 0x8000, 0x1000, 0x80, 0x120):
+    for a in (0x4, 0x1D, 0x28, 0x503, 0x10A, 0x207, 0x303, 0x403, 0x415, 0x4000, 0x8000, 0x1000, 0x80, 0x140, 0xE00):
         await host.cfg(a, 0xFFFF)
         assert await host.get(0x8001) == NO_ADDR and await host.get(0x8002) == a, hex(a)
     assert await host.get(0) == values[0] & 1
@@ -74,7 +74,7 @@ async def test_settings_bank(dut):
     # all switches are off (data bits behind them may keep their value)
     for a in list(MASKS):
         gone = {**{x: 0xFFFF for x in MASKS if x < 0x100 or x >= 0x500}, 0x100: 7, 0x110: 7, 0x200: 3, 0x210: 3, 0x402: 15, 0x406: 15,
-                0x414: 15, **{0x301 + 4 * i: 0x7E0 for i in range(4)}}.get(a, 0)
+                0x414: 31, 0x109: 0xFFFF, 0x119: 0xFFFF, 0x206: 3, 0x216: 3, **{0x301 + 4 * i: 0x7E0 for i in range(4)}}.get(a, 0)
         assert await host.get(a) & gone == 0, hex(a)
     # the order of the control commands
     assert await host.ctl(ARM) == ORDER
@@ -221,7 +221,7 @@ async def test_attention(dut):
             await host.run(1)
         await host.cycles(8)
         assert miso() == 1, hex(mask)
-        assert (await host.xfer([0x0A, 0]))[1] == 0x30
+        assert (await host.xfer([0x0A, 0]))[1] == 0x31
         await host.run(0)
         await undo()
         await host.cycles(6)
