@@ -112,7 +112,7 @@ module tt_um_SiddMadeUp_pio (
 `else
     localparam [15:0] CLK_KHZ = 16'd48000;
     localparam NT = 2, NS = 2, ND = 1;
-    localparam XW = 32;
+    localparam XW = 16;
     localparam P_GUARD = 1, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
     localparam P_SEQ = 1, S_STATES = 8;
     localparam P_CNT = 1;
