@@ -20,9 +20,11 @@ change.
 - Version 3.1: program words with a guard (wait for a combination of events, with a time limit), a sequencer, two event counters, compare with
   numbers, frames that pass from one queue to the other only with a right CRC, replay of a queue, HDLC stuffing and a four-wire host link. All off
   after a reset. See `docs/v31.md`.
+- **This branch is the Ethernet build at 60 MHz**: 10BASE-T transmit and receive (`docs/ethernet.md`) in place of the guards, the sequencer, the counters and the
+  frame buffer. All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler has no 60 MHz target yet.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
-The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 48 MHz.
+The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 60 MHz.
 
 ## How to test
 

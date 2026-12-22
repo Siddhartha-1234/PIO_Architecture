@@ -5,7 +5,7 @@ project:
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Two state machines run a protocol program loaded over SPI: UART, SPI, I2C and more without new silicon"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     48000000       # Clock frequency in Hz (or 0 if not applicable)
+  clock_hz:     60000000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
   tiles: "8x4"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
@@ -42,6 +42,7 @@ project:
     - "pulse_rx.v"
     - "pulse_tx.v"
     - "manch.v"
+    - "eth10.v"
     - "line_stream.v"
     - "deadline.v"
     - "pin_owner.v"

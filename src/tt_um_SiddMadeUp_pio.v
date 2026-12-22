@@ -110,15 +110,15 @@ module tt_um_SiddMadeUp_pio (
     localparam F_BYTES = 32;                                // buffer of the validated route
     localparam P_PRX = 1, P_PTX = 1, P_MANCH = 1, P_LINE = 1, P_ETH = 0;
 `else
-    localparam [15:0] CLK_KHZ = 16'd48000;
+    localparam [15:0] CLK_KHZ = 16'd60000;
     localparam NT = 2, NS = 2, ND = 1;
-    localparam XW = 16;
-    localparam P_GUARD = 1, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
-    localparam P_SEQ = 1, S_STATES = 8;
-    localparam P_CNT = 1;
+    localparam XW = 0;
+    localparam P_GUARD = 0, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
+    localparam P_SEQ = 0, S_STATES = 8;
+    localparam P_CNT = 0;
     localparam C_CH = 2, C_NUM = 1;
-    localparam F_BYTES = 16;
-    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 0, P_LINE = 0, P_ETH = 0;
+    localparam F_BYTES = 0;
+    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 0, P_LINE = 0, P_ETH = 1;
 `endif
     wire                 x_we, x_rd, x_ctl, x_ack, x_clean, x_denied, x_badframe, x_attn;
     wire [15:0]          x_addr, x_data, x_word;

@@ -16,8 +16,8 @@
   "PL_TARGET_DENSITY_PCT": 60,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
-  "//": "The value is in nanoseconds: 20.833 ns = 48 MHz (32 clocks per low-speed USB bit).",
-  "CLOCK_PERIOD": 20.833,
+  "//": "The value is in nanoseconds: 16.667 ns = 60 MHz (6 clocks per 10 Mbit/s Ethernet bit, 40 per low-speed USB bit).",
+  "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
@@ -27,9 +27,10 @@
   "//": "estimate the wires much shorter than they are, so some nets broke the slew limit after routing.",
   "DESIGN_REPAIR_MAX_SLEW_PCT": 75,
 
-  "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout lost 8.5 ns at the slow",
-  "//": "corner between this repair step and the routed chip and failed. Do not go above about 10.5: the step then never ends.",
-  "PL_RESIZER_SETUP_SLACK_MARGIN": 10.5,
+  "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout of version 3 lost 8.5 ns at the",
+  "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. Version 3.1 has more logic",
+  "//": "between two flip-flops: with 10.5 the step never ended.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 6,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
   "PL_TIMING_DRIVEN": 1,
@@ -37,6 +38,18 @@
   "//": "SYNTH_ABC_STRATEGY_SCRIPT - The standard DELAY 4 recipe without the step that put a useless buffer on every",
   "//": "program memory bit. The reason is in the file.",
   "SYNTH_ABC_STRATEGY_SCRIPT": "dir::synth_delay4.abc",
+
+  "//": "SYNTH_CLOCKGATE_* - Registers of 8 or more bits with an enable get one clock gate instead of one multiplexer for each",
+  "//": "bit. Without it version 3.1 is larger than 8 x 4 tiles.",
+  "SYNTH_CLOCKGATE_MIN_WIDTH": 8,
+  "SYNTH_CLOCKGATE_POSEDGE_ICG": "sg13cmos5l_lgcp_1/GATE/CLK/GCLK",
+
+  "//": "CTS_* - The clock gates make about 380 small clock trees. The default of one large buffer at each root cost 102,000 um2.",
+  "//": "Small buffers: 40,000 um2, with the same skew. APPLY_NDR none: no double distance around these many short clock wires,",
+  "//": "because Metal3 is nearly full.",
+  "CTS_ROOT_BUFFER": "sg13cmos5l_buf_4",
+  "CTS_CLK_BUFFERS": ["sg13cmos5l_buf_4", "sg13cmos5l_buf_2"],
+  "CTS_APPLY_NDR": "none",
 
   "//": "GRT_ANTENNA_REPAIR_ITERS, DRT_ANTENNA_REPAIR_ITERS - Rounds of antenna repair (default 3). Version 3 had one violation",
   "//": "left after three rounds.",
