@@ -40,7 +40,7 @@ module prog_mem #(
     output reg  [31:0]          h_data
 );
 
-    localparam XB = (XW > 32) ? 6 : (XW > 16) ? 5 : 4;
+    localparam XB = (XW > 32) ? 6 : (XW > 16) ? 5 : (XW > 8) ? 4 : 3;
     integer h;
     always @(*) begin
         h_data = 32'd0;

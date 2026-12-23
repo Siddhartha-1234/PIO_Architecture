@@ -20,16 +20,24 @@
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
+  "//": "With 0.2 the delay cells took up to 4 ns from slow paths and 60 MHz was missed by 0.7 ns. With 0.1 setup and hold are met.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+
+  "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
+  "//": "and one layout ended with 7 hold violations.",
+  "PL_RESIZER_ALLOW_SETUP_VIOS": true,
+
+  "//": "GRT_ADJUSTMENT - Share of every routing layer that the global router keeps free (default 0.3). With 0.3 the estimate is",
+  "//": "full of overflows on Metal3, the only horizontal layer.",
+  "GRT_ADJUSTMENT": 0.15,
 
   "//": "DESIGN_REPAIR_MAX_SLEW_PCT - Margin for slow signals (default 20). The repair steps run before routing and",
   "//": "estimate the wires much shorter than they are, so some nets broke the slew limit after routing.",
   "DESIGN_REPAIR_MAX_SLEW_PCT": 75,
 
   "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout of version 3 lost 8.5 ns at the",
-  "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. Version 3.1 has more logic",
-  "//": "between two flip-flops: with 10.5 the step never ended.",
+  "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5, version 3.1 at 48 MHz 10.",
   "PL_RESIZER_SETUP_SLACK_MARGIN": 6,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
