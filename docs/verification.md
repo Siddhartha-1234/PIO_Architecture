@@ -1,8 +1,40 @@
-# Verification of version 3
+# Verification
 
-SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board. Code: RTL fingerprint `36bd15b4071c6e65` (sha256 of the sha256 list of `src/*.v`).
+SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 
-## What was run on the final code (22 Dec 2026)
+## Version 3.1
+
+**Nothing of version 3.1 has run on hardware.** The board results further below belong to version 3.
+
+| Check | Result |
+|---|---|
+| Lint (Verilator -Wall), chip build and `V31_FULL` | clean |
+| All tests through the pins, `V31_FULL` (every block built) | 121 / 121 (SIM) |
+| All tests through the pins, chip build | 121 / 121 (SIM). Tests of blocks that the chip does not have end at once and count as passed |
+| Unit tests in `test/unit_*` (route, sequencer and Manchester, shifter, timer, guard, host commands, pulses) | all pass (SIM) |
+| Random test against the independent model, 9 seeds of 15,000 clocks | equal (SIM) |
+| Formal (`formal/run.sh`) | no counterexample. Event bank and pin owner for any length; timer as in version 3 for 40 clocks, with any fraction and restart for 14; direct route for 20 |
+| Layout and gate-level tests | see `docs/flow_runs.md` |
+
+New protocol tests through the pins: a CAN node with acknowledge, arbitration loss, stuff errors and a wrong CRC (`test_can_node`), JTAG (`test_jtag`), PS/2 in
+both directions (`test_ps2`), SWD (`test_swd`), HDLC and the other blocks (`test_v31`).
+
+Errors that these checks found:
+
+- In the chip: the check "is this queue route set up correctly" looked at the route after the commit instead of before, so wrong route settings were never refused.
+- In the CAN program: the acknowledge became 125 clocks long on a long bus, because the receiver synchronised to its own edge.
+
+What is weak:
+
+- The formal proof of the route covers only the direct route of version 3. Packing, checked frames and replay are only simulated.
+- Protocol partners (CAN node, PS/2 keyboard, SWD target, JTAG chain) are models by the same author.
+- No planted-bug campaign was run for the new blocks. The one of version 3 is described below.
+
+## Version 3
+
+Code: RTL fingerprint `36bd15b4071c6e65` (sha256 of the sha256 list of `src/*.v`).
+
+### What was run on the final code (22 Dec 2026)
 
 | Check | Result |
 |---|---|
@@ -17,7 +49,7 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board. Code: RTL 
 Also on this RTL: 22 of 22 protocol cards (SIM), 4 of 4 tests of the FPGA wrapper (SIM), 400,000 clocks of the random test equal (SIM).
 The LUT counts are from the version before the fixes of 22 Dec.
 
-## How far the tests can be trusted
+### How far the tests can be trusted
 
 - **Independent model.** `test/model_v3.py` describes the behaviour in another way than the Verilog (bursts as coroutines, shifters as bit lists).
   `test_random_v3.py` compares it with the RTL in every clock under random settings, programs, pins, aborts and debugger commands.
@@ -38,7 +70,7 @@ The LUT counts are from the version before the fixes of 22 Dec.
 | No drift | `test_deadlines`: 10,000 periods, 2,000 at gate level |
 | One step = one instruction, side effects once | `test_break_and_step`, `test_step_equals_running` |
 
-## Not done, or weak
+### Not done, or weak
 
 - On the FPGA board (22 Dec 2026, HW) all 25 protocols pass with version 3, and the cards for fast writes, CRC in the engine and the V3 bridge; 20 repeated runs passed. No real devices, no real PC on USB, no decoding with an independent logic analyzer.
 - The model, the RTL and the tests have the same author. A shared misunderstanding of the plan would not show.
@@ -47,8 +79,8 @@ The LUT counts are from the version before the fixes of 22 Dec.
 - Gate-level tests have no wire delays; timing rests on the static analysis.
 - The full FPGA build has only 0.18 ns of slack.
 
-## Use of AI
+### Use of AI
 
-The RTL of version 3, the model, tests, compiler, loader and documents were written by an AI assistant (Claude) from a plan approved by the team. What
+The RTL of versions 3 and 3.1, the model, tests, compiler, loader and documents were written by an AI assistant (Claude) from a plan approved by the team. What
 judged them is deterministic: simulators, formal tools, the layout flow and its checks. Mistakes that these checks found in the AI's own work: a word lost in
 `loader.read()`, three errors in the CRC cards, a wrong mask in the model, and four gaps in the tests.

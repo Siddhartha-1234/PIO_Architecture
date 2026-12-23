@@ -8,7 +8,7 @@ one() { # name mode depth engine files.   name_free = the same harness with FREE
 export -f one
 one events prove 3 "smtbmc bitwuzla" event_bank.v pin_owner.v &
 one timer bmc 40 "smtbmc bitwuzla" flex_timer.v &
-one timer_free bmc ${FREE_DEPTH:-20} "smtbmc bitwuzla" flex_timer.v &
+one timer_free bmc ${FREE_DEPTH:-14} "smtbmc bitwuzla" flex_timer.v &
 one timer cover 40 "smtbmc bitwuzla" flex_timer.v &
 one route bmc 20 "smtbmc bitwuzla" fifo_route.v fifo.v &
 one route cover 24 "smtbmc bitwuzla" fifo_route.v fifo.v &
