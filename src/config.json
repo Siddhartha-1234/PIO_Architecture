@@ -20,7 +20,8 @@
   "CLOCK_PERIOD": 20.833,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
+  "//": "With 0.2 the delay cells took up to 4 ns from slow paths, with 0.1 two paths missed hold by 0.01 ns.",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.17,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
@@ -36,9 +37,9 @@
   "DESIGN_REPAIR_MAX_SLEW_PCT": 75,
 
   "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout of version 3 lost 8.5 ns at the",
-  "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. Version 3.1 has more logic",
-  "//": "between two flip-flops: with 10.5 the step never ended.",
-  "PL_RESIZER_SETUP_SLACK_MARGIN": 6,
+  "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. With 6 the step did nothing",
+  "//": "for version 3.1 and 48 MHz was missed by 1.9 ns, with 10 it was met with 2.9 ns to spare. The step then takes 40 minutes.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 10,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
   "PL_TIMING_DRIVEN": 1,
