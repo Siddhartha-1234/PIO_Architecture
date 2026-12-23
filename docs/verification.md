@@ -14,7 +14,9 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 | Unit tests in `test/unit_*` (route, sequencer and Manchester, shifter, timer, guard, host commands, pulses) | all pass (SIM) |
 | Random test against the independent model, 9 seeds of 15,000 clocks | equal (SIM) |
 | Formal (`formal/run.sh`) | no counterexample. Event bank and pin owner for any length; timer as in version 3 for 40 clocks, with any fraction and restart for 14; direct route for 20 |
-| Layout and gate-level tests | see `docs/flow_runs.md` |
+| Layout of the Ethernet build at 60 MHz, RTL of commit `f626804` (LOCAL) | setup +0.42 ns (slow corner), hold +0.09 ns; 0 violations of setup, hold, DRC, LVS, antenna, slew and capacitance; 39,961 cells, 53.6 %. The run went on from the saved steps of an earlier run with the same RTL |
+| Gate-level tests on the netlist of this layout | 122 / 122 (SIM). The two random tests are not part of it; tests of missing blocks, and 6 tests without a compiler target at 60 MHz, end at once and count as passed |
+| Official GitHub build | not run yet for this version |
 
 New protocol tests through the pins: a CAN node with acknowledge, arbitration loss, stuff errors and a wrong CRC (`test_can_node`), JTAG (`test_jtag`), PS/2 in
 both directions (`test_ps2`), SWD (`test_swd`), HDLC and the other blocks (`test_v31`).

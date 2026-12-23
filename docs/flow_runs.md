@@ -12,3 +12,4 @@ One row per harden. Written by tt-flow-runner/scripts/flow_metrics.py.
 | 2026-12-20 | fc1c385+changes | engine v2.1 FINAL: own ABC recipe, shared read port, setup margin 10.5, timing-driven placement, slew 75 | 48.0 | 29298 | 40.3 | 6.65 | 0.10 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
 | 2026-12-21 | 6a8359a | engine v3, full version (B2), RTL as in commit 6a8359a; 1 antenna violation | 48.0 | 42062 | 56.0 | 4.18 | 0.10 | 0/0 | 0/0 | 0 | 1 | PASS | PASS | GREEN |
 | 2026-12-22 | 73b90b7+changes | engine v3, two flags registered, 10 rounds of antenna repair (RTL 36bd15b4071c6e65) | 48.0 | 41401 | 55.7 | 6.49 | 0.11 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
+| 2026-12-23 | f626804 | engine v3.1 with Ethernet, guards and counters off: setup reserve 6, hold margin 0.13, slew 82 (RTL ff0aa6da536f0da0) | 60.0 | 39961 | 53.6 | 0.42 | 0.09 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
