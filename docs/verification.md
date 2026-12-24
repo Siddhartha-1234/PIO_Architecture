@@ -11,6 +11,7 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 |---|---|
 | Lint (Verilator -Wall), chip build and `V31_FULL` | clean |
 | All tests through the pins, `V31_FULL` (every block built) | 121 / 121 (SIM) |
+| All tests through the pins, Ethernet build at 60 MHz, clean copy of `main` (24 Dec 2026) | 124 / 124 (SIM), each test file in its own run |
 | All tests through the pins, chip build | 121 / 121 (SIM). Tests of blocks that the chip does not have end at once and count as passed |
 | Unit tests in `test/unit_*` (route, sequencer and Manchester, shifter, timer, guard, host commands, pulses) | all pass (SIM) |
 | Random test against the independent model, 9 seeds of 15,000 clocks | equal (SIM) |
