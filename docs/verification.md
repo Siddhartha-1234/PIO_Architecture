@@ -4,7 +4,8 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 
 ## Version 3.1
 
-**Nothing of version 3.1 has run on hardware.** The board results further below belong to version 3.
+**On the FPGA board (HW, 24 Dec 2026):** the 48 MHz version (branch `v3.1`: guards and counters, no Ethernet) passes all 45 protocol cards.
+**The 60 MHz Ethernet version has not run on the board yet;** its FPGA build meets timing (setup +0.012 ns, LOCAL). The board results further below belong to version 3.
 
 | Check | Result |
 |---|---|

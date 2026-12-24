@@ -18,7 +18,7 @@ change.
 - Version 3: two timers, two shifters, four logic tables, two match units, a deadline, input filters, edge capture, a queue route and a
   debugger. They move data between pins and queues without a program, or together with one. All off after a reset. See `docs/v3.md`.
 - Version 3.1: compare with numbers, replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. See `docs/v31.md`.
-- **This branch is the Ethernet build at 60 MHz**: 10BASE-T transmit and receive (`docs/ethernet.md`) in place of the guards and the counters of the 48 MHz
+- **This is the Ethernet build at 60 MHz**: 10BASE-T transmit and receive (`docs/ethernet.md`) in place of the guards and the counters of the 48 MHz
   chip. All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler has no 60 MHz target yet.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
