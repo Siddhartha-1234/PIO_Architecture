@@ -81,6 +81,11 @@ module prog_mem #(
 `ifndef USE_MACRO
             reg [15:0] mem [0:(1<<AW)-1];
             reg [15:0] q;
+            integer    i;
+            initial begin                           // simulation and FPGA block RAM start at 0. The chip's SRAM does not
+                for (i = 0; i < (1 << AW); i = i + 1) mem[i] = 16'd0;
+                q = 16'd0;
+            end
             always @(posedge clk) begin
                 if (we[s]) mem[a] <= wdata[15:0];
                 else       q      <= mem[a];

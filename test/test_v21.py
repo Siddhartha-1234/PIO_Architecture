@@ -207,7 +207,9 @@ async def test_reset_release(dut):
         await Timer(1 + 1736 * k, unit="ps")                 # 12 phases of the 20.8 ns period
         dut.rst_n.value = 1
         await host.cycles(4)
-        assert (await host.read_words(0x0E, 0x40, 3)) == [0, 0, 0], "the reset clears the programs"
+        # SRAM trial: the programs are in an SRAM, which a reset does not clear (after power-up it holds noise). Both state machines are
+        # stopped by the reset, so nothing of it runs before the host loads a program. Earlier versions cleared the programs here.
+        assert (await host.read_words(0x0E, 0x40, 3)) == [set_("pins", 1), set_("pindirs", 1), jmp(2)], "the reset keeps the programs"
         assert (await host.read_words(0x0F, 0, 1)) == [0] and await host.status() == 0
 
 

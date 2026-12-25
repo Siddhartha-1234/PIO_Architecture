@@ -159,6 +159,7 @@ class Line:
 class StateMachine:
     def __init__(self):
         self.mem = [0] * 64
+        self.fetched = True                                  # SRAM: False in the clock after the host used this memory
         self.line = Line()
         self.txq, self.rxq = Queue(), Queue()
         self.start = 0
@@ -232,10 +233,11 @@ class StateMachine:
         self.pins, self.flags, self.do, self.served, self.side = pins, flags, {}, 0, None
         line_on = on and not self.halted
         tick = on and not self.frozen and (self.clkdiv <= 1 or self.div == self.clkdiv - 1)
-        self.div = 0 if not on or tick else self.div if self.frozen else (self.div + 1) & M16
-        if tick and self.delay:
+        tick_ok = tick and self.fetched                      # without a fresh word from the SRAM the tick waits one clock
+        self.div = 0 if not on or tick_ok else self.div if self.frozen or tick else (self.div + 1) & M16
+        if tick_ok and self.delay:
             self.delay -= 1
-        elif tick and not self.halted:
+        elif tick_ok and not self.halted:
             self.execute()
         drives = self.line.step(line_on, pins, self.do)
         drives.update(self.fx["pins"])                       # an instruction wins over the transmitter
@@ -570,3 +572,4 @@ class Chip:
                 sm.pc = sm.start = 0
             if "mem" in host and host["mem"][0] >> i & 1:
                 sm.mem[host["mem"][1]] = host["mem"][2]
+            sm.fetched = not ((host["mem"][0] if "mem" in host else 0) | host.get("borrow", 0)) >> i & 1
