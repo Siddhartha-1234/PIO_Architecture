@@ -60,6 +60,8 @@ module pio_sm (
 
     // Program memory read port
     output wire [5:0]  pc_o,
+    output wire [5:0]  pc_next_o,   // what pc_o will be after the next clock edge: the address for the SRAM
+    input  wire        fetched,     // instr and ext are the words at pc_o (0 for one clock after the host used the memory)
     input  wire [15:0] instr,
 
     // Pins
@@ -218,7 +220,8 @@ module pio_sm (
     // ------------------------------------------------------------------
     wire tick = en && !freeze && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
     assign fresh = !waiting && !imm && !irq_waiting && !ln_loaded && (ln_cnt == 5'd0);
-    assign slot  = tick && (delay_cnt == 5'd0) && !halted;
+    wire tick_ok = tick && fetched;                 // a tick without a fresh word waits one clock: the divider holds
+    assign slot  = tick_ok && (delay_cnt == 5'd0) && !halted;
     wire run  = slot && !dbg_stop;
 
     // Guard: asked once, before the instruction starts. !fresh = it was admitted at an earlier tick
@@ -861,6 +864,28 @@ module pio_sm (
     assign g_done   = exec && !stall && !step && !raise && !do_halt && !do_ldi && !restart_pc;
 
     // ------------------------------------------------------------------
+    // The next PC. The SRAM needs its address one clock early, so every change of the PC is worked out here,
+    // in the same order of priority as the clocked block below (later lines win)
+    // ------------------------------------------------------------------
+    reg [5:0] pc_d;
+    always @(*) begin
+        pc_d = pc;
+        if (tick_ok && delay_cnt != 5'd0) begin
+        end else if (g_false) begin
+            if (g_skip) pc_d = pc_skip;
+            if (g_err && err_en) pc_d = err_addr;
+        end else if (exec) begin
+            if (raise) begin
+                if (err_en) pc_d = err_addr;
+            end else if (!step && !stall && !do_halt) pc_d = nx_pc;   // after ERROR the PC shows where it stopped
+        end
+        if (cfg_we && (cfg_sel == 4'd4)) pc_d = cfg_data[5:0];
+        if (rst_sm)  pc_d = start_pc;
+        if (rst_cfg) pc_d = 6'd0;
+    end
+    assign pc_next_o = pc_d;
+
+    // ------------------------------------------------------------------
     // Registers
     // ------------------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
@@ -917,6 +942,7 @@ module pio_sm (
             autopull    <= 1'b0;
             pull_thr    <= 5'd0;
         end else begin
+            pc <= pc_d;
             // Extra actions, once, when the instruction is finished
             tmr_restart <= 4'd0;
             aux_wrap    <= 1'b0;
@@ -928,20 +954,18 @@ module pio_sm (
             end
 
             // Clock divider
-            if (!en || tick)  div_cnt <= 16'd0;
-            else if (!freeze) div_cnt <= div_cnt + 16'd1;
+            if (!en || tick_ok)         div_cnt <= 16'd0;
+            else if (!freeze && !tick) div_cnt <= div_cnt + 16'd1;
 
             // Delay countdown, or run the instruction
-            if (tick && delay_cnt != 5'd0) begin
+            if (tick_ok && delay_cnt != 5'd0) begin
                 delay_cnt <= delay_cnt - 5'd1;
             end else if (g_false) begin                     // the guard does not let it start
                 g_wait <= !g_skip && !g_err;
                 to_cnt <= (g_time && !g_err) ? to_inc : 16'd0;
-                if (g_skip) pc <= pc_skip;
                 if (g_err) begin
                     err_code <= g_time ? ERR_GUARD : ERR_COND;
-                    if (err_en) pc     <= err_addr;
-                    else        halted <= 1'b1;
+                    if (!err_en) halted <= 1'b1;
                 end
             end else if (exec) begin
                 g_wait      <= 1'b0;
@@ -955,8 +979,7 @@ module pio_sm (
                     irq_waiting <= 1'b0;
                     ln_cnt      <= 5'd0;
                     ln_loaded   <= 1'b0;
-                    if (err_en) pc     <= err_addr;
-                    else        halted <= 1'b1;
+                    if (!err_en) halted <= 1'b1;
                 end else if (step) begin                    // IN LINE / OUT LINE: one bit done, stay here
                     osr       <= nx_osr;
                     isr       <= nx_isr;
@@ -969,7 +992,6 @@ module pio_sm (
                     ln_loaded <= 1'b0;
                     imm       <= do_ldi;
                     imm_dst   <= a_lo[1:0];
-                    if (!do_halt) pc <= nx_pc;              // after ERROR the PC shows where it stopped
                     x         <= nx_x;
                     y         <= nx_y;
                     osr       <= nx_osr;
@@ -1027,7 +1049,6 @@ module pio_sm (
                         pend  <= 13'd0;
                     end
                     4'd4: begin
-                        pc          <= cfg_data[5:0];
                         start_pc    <= cfg_data[5:0];
                         delay_cnt   <= 5'd0;
                         div_cnt     <= 16'd0;
@@ -1047,7 +1068,6 @@ module pio_sm (
 
             // Host command 09: start this state machine again. The program stays loaded.
             if (rst_sm) begin
-                pc          <= start_pc;
                 x           <= 16'd0;
                 y           <= 16'd0;
                 osr         <= 16'd0;
@@ -1095,7 +1115,6 @@ module pio_sm (
                 side_dir  <= 1'b0;
                 autopull  <= 1'b0;
                 pull_thr  <= 5'd0;
-                pc        <= 6'd0;
                 start_pc  <= 6'd0;
             end
         end

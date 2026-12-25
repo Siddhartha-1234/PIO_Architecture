@@ -62,7 +62,8 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM-1:0] host_rxq_pop;
     wire [1:0]        host_irq_clr;
 
-    wire [NUM_SM*AW-1:0] sm_pc;
+    wire [NUM_SM*AW-1:0] sm_pc, sm_pc_next;
+    wire [NUM_SM-1:0]    sm_fetched;
     wire [NUM_SM*32-1:0] sm_instr;      // {guard half, instruction}
     wire [NUM_SM*32-1:0] sm_pin_mask, sm_pin_val, sm_dir_mask, sm_dir_val;
     wire [31:0]          pins_in;
@@ -233,8 +234,9 @@ module tt_um_SiddMadeUp_pio (
         .we    (imem_we),
         .waddr (imem_addr),
         .wdata (imem_data),
-        .raddr (sm_pc),
+        .raddr (sm_pc_next),
         .rdata (sm_instr),
+        .fetched (sm_fetched),
         .h_sel  (rb_mem_sel),
         .h_addr (rb_addr),
         .h_data (rb_mem_word)
@@ -326,6 +328,8 @@ module tt_um_SiddMadeUp_pio (
                 .halted    (sm_halted[s]),
                 .err_code  (sm_err[s*5 +: 5]),
                 .pc_o      (sm_pc[s*AW +: AW]),
+                .pc_next_o (sm_pc_next[s*AW +: AW]),
+                .fetched   (sm_fetched[s]),
                 .instr     (sm_instr[s*32 +: 16]),
                 .ext       (sm_instr[s*32 + 16 +: 16]),
                 .gid       (sm_gid[s*4 +: 4]),
