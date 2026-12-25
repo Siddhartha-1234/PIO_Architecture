@@ -160,6 +160,7 @@ class StateMachine:
     def __init__(self):
         self.mem = [0] * 64
         self.fetched = True                                  # SRAM: False in the clock after the host used this memory
+        self.ir, self.iv, self.qa, self.q, self.move = 0, False, 0, 0, None   # instruction register and the word behind it
         self.loaded = False                                  # SRAM guard: no execution before the first write since the chip reset
         self.line = Line()
         self.txq, self.rxq = Queue(), Queue()
@@ -188,6 +189,7 @@ class StateMachine:
             self.wrap_bot, self.wrap_top = v >> 8 & 63, v & 63
         elif sel == 4:
             self.pc = self.start = v & 63
+            self.move = "go"
             self.restart()
         elif sel == 5:
             self.far, self.jmp_low, self.autopush, self.err_en = v & 1, v >> 1 & 1, v >> 2 & 1, v >> 3 & 1
@@ -222,6 +224,7 @@ class StateMachine:
     def reset(self):
         self.restart()
         self.pc = self.start
+        self.move = "go"
         self.x = self.y = self.osr = self.isr = self.isr_cnt = self.pend = 0
         self.osr_cnt = 16
         self.imm_dst = 0
@@ -234,7 +237,12 @@ class StateMachine:
         self.pins, self.flags, self.do, self.served, self.side = pins, flags, {}, 0, None
         line_on = on and not self.halted
         tick = on and not self.frozen and (self.clkdiv <= 1 or self.div == self.clkdiv - 1)
-        tick_ok = tick and self.fetched                      # without a fresh word from the SRAM the tick waits one clock
+        tick_ok = tick and bool(self.iv or self.delay)       # without an instruction the tick waits. A delay needs none
+        self.old = self.pc                                   # for fetch(): the PC, the next two addresses, what the SRAM gives
+        self.seq1 = self.next_pc()
+        self.seq2 = self.wrap_bot if self.seq1 == self.wrap_top else (self.seq1 + 1) & 63
+        self.q0, self.q1 = self.fetched and self.qa == self.pc, self.fetched and self.qa == self.seq1
+        self.move = None
         self.div = 0 if not on or tick_ok else self.div if self.frozen or tick else (self.div + 1) & M16
         if tick_ok and self.delay:
             self.delay -= 1
@@ -251,6 +259,23 @@ class StateMachine:
             self.pend = (self.pend & ~self.served) | (changed & self.watch)
         return self.fx
 
+    def fetch(self, we, borrow):
+        """The end of the clock. The next address in sequence is fetched ahead, any other change of the PC costs a clock."""
+        if self.move == "go":
+            a = self.pc
+        elif self.move == "seq":
+            a = self.seq2 if self.q1 else self.seq1
+        else:
+            a = self.seq1 if self.iv or self.q0 else self.old
+        if self.fetched and (self.move == "seq" or not self.iv):
+            self.ir = self.q
+        self.iv = False if self.move == "go" or we else self.q1 if self.move == "seq" else self.iv or self.q0
+        self.qa = a
+        self.loaded = self.loaded or bool(we)
+        self.fetched = self.loaded and not we and not borrow
+        if self.fetched:
+            self.q = self.mem[a]
+
     def next_pc(self):
         return self.wrap_bot if self.pc == self.wrap_top else (self.pc + 1) & 63
 
@@ -260,7 +285,7 @@ class StateMachine:
 
     def execute(self):
         self.waiting = False
-        word = self.mem[self.pc]
+        word = self.ir
         if self.imm:                                         # second word of LDI: data
             self.imm = False
             if self.imm_dst == 0:
@@ -271,7 +296,7 @@ class StateMachine:
                 self.isr, self.isr_cnt = word, 0
             else:
                 self.osr, self.osr_cnt = word, 0
-            self.pc = self.next_pc()
+            self.pc, self.move = self.next_pc(), "seq"
             return
         op, arg = word >> 13, word & 0xFF
         delay = word >> 8 & 31
@@ -296,7 +321,7 @@ class StateMachine:
             self.err = result
             self.irq_waiting, self.ln_cnt, self.ln_loaded = False, 0, False
             if self.err_en:
-                self.pc = self.err_addr
+                self.pc, self.move = self.err_addr, "go"
             else:
                 self.halted = True
             return
@@ -307,7 +332,7 @@ class StateMachine:
         if self.halt_now:
             self.halted = True
         else:
-            self.pc = self.next_pc() if self.jump is None else self.jump
+            self.pc, self.move = (self.next_pc(), "seq") if self.jump is None else (self.jump, "go")
 
     def far_addr(self, v):
         return v & (63 if self.far else 31)
@@ -571,7 +596,7 @@ class Chip:
             if host.get("rst_cfg", 0) >> i & 1:
                 sm.default_settings()
                 sm.pc = sm.start = 0
+                sm.move = "go"
             if "mem" in host and host["mem"][0] >> i & 1:
                 sm.mem[host["mem"][1]] = host["mem"][2]
-                sm.loaded = True
-            sm.fetched = sm.loaded and not ((host["mem"][0] if "mem" in host else 0) | host.get("borrow", 0)) >> i & 1
+            sm.fetch((host["mem"][0] if "mem" in host else 0) >> i & 1, host.get("borrow", 0) >> i & 1)

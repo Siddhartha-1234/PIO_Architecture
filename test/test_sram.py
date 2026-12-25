@@ -13,7 +13,7 @@ import cocotb
 from cocotb.triggers import RisingEdge
 
 from test_v21 import FastHost
-from pio_asm import set_, jmp, pin_bases, SET_PINS
+from pio_asm import set_, jmp, mov, wrap, pin_bases, SET_PINS, SET_WRAP, SET_CLKDIV
 
 GL = os.environ.get("GATES") == "yes"
 
@@ -63,3 +63,37 @@ async def test_unloaded_machine_waits(dut):
     assert w & 63 == 0, f"SM1: PC {w & 63}, the unloaded machine moved"
     if not GL:
         assert ticks[0] > 0 and ticks[1] == 0, f"executed instructions: {ticks}"
+
+
+@cocotb.test()
+async def test_cost_of_a_jump(dut):
+    """At full speed the next address and the wrap cost nothing, a taken jump one clock. A delay on the jump or a slower tick hides it."""
+    host = FastHost(dut)
+    await host.reset()
+    blink = [set_("pins", 1), set_("pins", 0)]
+    for name, prog, top, div, period in (
+            ("wrap", blink, 1, 1, 2),
+            ("wrap over four words", blink + [mov("x", "x")] * 2, 3, 1, 4),
+            ("jump", blink + [jmp(0)], 31, 1, 4),
+            ("jump with delay 1", blink + [jmp(0, d=1)], 31, 1, 4),
+            ("jump with delay 5", blink + [jmp(0, d=5)], 31, 1, 8),
+            ("jump not taken", blink + [jmp(9, "!x"), mov("y", "y")], 3, 1, 4),
+            ("jump to the next address", blink + [jmp(3), mov("y", "y")], 3, 1, 5),
+            ("jump at half speed", blink + [jmp(0)], 31, 2, 6),
+            ("computed jump", blink + [mov("pc", "null")], 31, 1, 4)):
+        await host.run(0)
+        await host.reset_sm(1, settings=True, pins=True)
+        await host.load_fast(0x40, prog)
+        for sel, v in ((SET_PINS, pin_bases(set_base=8)), (SET_WRAP, wrap(0, top)), (SET_CLKDIV, div)):
+            await host.setting(0, sel, v)
+        if "not taken" in name:                              # X = 1, so !X is false
+            await host.load_fast(0x40 | 40, [set_("x", 1), jmp(0)])
+            await host.setting(0, 4, 40)
+        await host.run(1)
+        await host.cycles(12)
+        seen = []
+        for _ in range(10 * period):
+            await host.cycles(1)
+            seen.append(int(dut.uo_out.value) & 1)
+        up = [i for i in range(1, len(seen)) if seen[i] and not seen[i - 1]]
+        assert {b - a for a, b in zip(up, up[1:])} == {period}, f"{name}: {seen}, expected one pulse every {period} clocks"

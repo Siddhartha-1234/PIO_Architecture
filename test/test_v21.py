@@ -109,7 +109,7 @@ async def test_fast_load_and_read_back(dut):
     done[0] = True
     await task
     ones = [i for i, v in enumerate(seen) if v]
-    assert {y - x for x, y in zip(ones, ones[1:])} == {3}, "reading the memory must not disturb the program"
+    assert {y - x for x, y in zip(ones, ones[1:])} == {4}, "reading the memory must not disturb the program"     # 3 instructions and one clock for the jump
     await host.run(2)                                        # now SM0 is stopped and SM1 runs
     assert await host.read_words(0x0E, 0x40, 6) == prog + a[3:6]
     assert await host.read_words(0x0E, 0x80, 2) == [0, 0]
@@ -337,11 +337,11 @@ async def test_side_set_and_transmitter_on_one_pin(dut):
         # every clock around it, so it also hits the clock in which the stuff bit goes out.
         p = [set_("y", 31), pull(), line_tx(), out("line", 6)] + [jmp(4, "y--")] * (mode == "line")
         p += {"line": [], "instruction": [set_("pins", 1), jmp(4, "y--")],
-              "side": [side(mov("x", "x"), 1), side(jmp(4, "y--"), 1)]}[mode]
+              "side": [side(mov("x", "x"), 1), side(mov("x", "x"), 1)]}[mode]       # around the wrap: a jump would leave a clock out
         p = [side(w, 1) for w in p[:4]] + p[4:] if mode == "side" else p
         await host.load_fast(0x40, p + [error(0)])
         for sel, v in ((SET_PINS, pin_bases(set_base=8)), (SET_BITLEN, L), (SET_SAMPLE, 1), (SET_LINE, line(8, stuff=1)),
-                       (SET_SIDE, side_setting(8) if mode == "side" else 0)):
+                       (SET_SIDE, side_setting(8) if mode == "side" else 0), (SET_WRAP, wrap(4, 5) if mode == "side" else wrap(0, 31))):
             await host.setting(0, sel, v)
         await host.write_fast(0, [0xFFFF])
         low = 0

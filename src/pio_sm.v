@@ -60,9 +60,10 @@ module pio_sm (
 
     // Program memory read port
     output wire [5:0]  pc_o,
-    output wire [5:0]  pc_next_o,   // what pc_o will be after the next clock edge: the address for the SRAM
-    input  wire        fetched,     // instr and ext are the words at pc_o (0 for one clock after the host used the memory)
-    input  wire [15:0] instr,
+    output wire [5:0]  fetch_o,     // address for the SRAM in this clock: its word comes in the next one
+    input  wire        fetched,     // q_instr and q_ext are the word at the fetch_o of the last clock
+    input  wire        mem_we,      // the host writes this program memory: what was fetched may be old
+    input  wire [15:0] q_instr,
 
     // Pins
     input  wire [31:0] pins_in,     // current pin values (virtual pin numbers)
@@ -105,7 +106,7 @@ module pio_sm (
 
     // Upper half of the instruction and its guard (version 3.1). ext = 0: exactly as version 3
     //   ext = {guard 4, false mode 2, timeout 4, consume, restart, timer 2, count 2}
-    input  wire [15:0] ext,
+    input  wire [15:0] q_ext,
     output wire [3:0]  gid,         // guard row
     input  wire        g_pass,      // its result
     output wire [3:0]  tid,         // timeout preset
@@ -213,6 +214,15 @@ module pio_sm (
     reg [5:0]  start_pc;     // the last address written with setting 4: where a reset restarts
     reg        waiting;      // the instruction at PC could not finish at the last tick
 
+    // Instruction register. The SRAM word comes late in the clock, so it is kept here for one clock and runs in the next.
+    // The word after it is fetched ahead: going on to the next address (or around the wrap) costs nothing. Every other
+    // change of the PC throws that word away and costs one more clock, unless a tick or a delay leaves time for it.
+    reg [31:0] ir;           // the word at PC
+    reg        iv;           // ir is valid
+    reg [5:0]  qa;           // address of the word that comes out of the SRAM in this clock
+    wire [15:0] instr = ir[15:0];
+    wire [15:0] ext   = ir[31:16];
+
     assign pc_o     = pc;
 
     // ------------------------------------------------------------------
@@ -220,7 +230,7 @@ module pio_sm (
     // ------------------------------------------------------------------
     wire tick = en && !freeze && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
     assign fresh = !waiting && !imm && !irq_waiting && !ln_loaded && (ln_cnt == 5'd0);
-    wire tick_ok = tick && fetched;                 // a tick without a fresh word waits one clock: the divider holds
+    wire tick_ok = tick && (iv || (delay_cnt != 5'd0));     // a tick without an instruction waits: the divider holds. A delay needs none
     assign slot  = tick_ok && (delay_cnt == 5'd0) && !halted;
     wire run  = slot && !dbg_stop;
 
@@ -385,7 +395,6 @@ module pio_sm (
     // A guard that skips an instruction also skips the constant of an LDI
     wire       two_words = (op == OP_IRQ) && (a_hi == 3'b111);
     wire [5:0] pc_next_2 = (pc_next_seq == wrap_top) ? wrap_bot : pc_next_seq + 6'd1;
-    wire [5:0] pc_skip   = two_words ? pc_next_2 : pc_next_seq;
 
     // ------------------------------------------------------------------
     // Execute: work out every next value for the instruction at PC
@@ -396,6 +405,7 @@ module pio_sm (
     reg [4:0]  nx_osr_cnt;
     reg        nx_irq_waiting;
     reg        cond;
+    reg        jump;                       // the PC goes to nx_pc, not to the next address
     reg        wait_val;
     reg [15:0] data, src;
     reg [5:0]  cnt_sum;
@@ -441,6 +451,7 @@ module pio_sm (
         irq_set        = 2'b00;
         irq_clr        = 2'b00;
         cond           = 1'b0;
+        jump           = 1'b0;
         wait_val       = 1'b0;
         data           = 16'd0;
         src            = 16'd0;
@@ -506,7 +517,8 @@ module pio_sm (
                     3'b110: cond = (jmp_line ? ln_end : pins_in[jmp_pin]) ^ jmp_inv;  // PIN
                     default: cond = (osr_cnt < (autopull ? pull_at : 5'd16));   // !OSRE
                 endcase
-                if (cond) nx_pc = {long_jmp & instr[12], a_lo};
+                nx_pc = {long_jmp & instr[12], a_lo};
+                jump  = cond;
             end
 
             // --------------------------------------------------------
@@ -642,7 +654,10 @@ module pio_sm (
                         wr_cnt  = nbits;
                         wr_data = data;
                     end
-                    3'b101: nx_pc  = {long_jmp & data[5], data[4:0]};             // PC
+                    3'b101: begin                           // PC
+                        nx_pc = {long_jmp & data[5], data[4:0]};
+                        jump  = 1'b1;
+                    end
                     3'b110: begin                           // ISR
                         nx_isr     = data;
                         nx_isr_cnt = nbits;
@@ -735,7 +750,10 @@ module pio_sm (
                     end
                     3'b001: nx_x   = data;
                     3'b010: nx_y   = data;
-                    3'b101: nx_pc  = {long_jmp & data[5], data[4:0]};
+                    3'b101: begin
+                        nx_pc = {long_jmp & data[5], data[4:0]};
+                        jump  = 1'b1;
+                    end
                     3'b110: begin
                         nx_isr     = data;
                         nx_isr_cnt = 5'd0;
@@ -864,26 +882,67 @@ module pio_sm (
     assign g_done   = exec && !stall && !step && !raise && !do_halt && !do_ldi && !restart_pc;
 
     // ------------------------------------------------------------------
-    // The next PC. The SRAM needs its address one clock early, so every change of the PC is worked out here,
-    // in the same order of priority as the clocked block below (later lines win)
+    // The next PC, in the same order of priority as the clocked block below (later lines win), and the fetch
+    //   adv: on to the next address   go: to pc_go   neither: stay
     // ------------------------------------------------------------------
-    reg [5:0] pc_d;
+    reg       adv, go;
+    reg [5:0] pc_go;
     always @(*) begin
-        pc_d = pc;
+        adv   = 1'b0;
+        go    = 1'b0;
+        pc_go = nx_pc;
         if (tick_ok && delay_cnt != 5'd0) begin
         end else if (g_false) begin
-            if (g_skip) pc_d = pc_skip;
-            if (g_err && err_en) pc_d = err_addr;
+            if (g_skip) begin                               // a skipped LDI takes its constant with it
+                adv   = !two_words;
+                go    = two_words;
+                pc_go = pc_next_2;
+            end
+            if (g_err && err_en) begin
+                adv   = 1'b0;
+                go    = 1'b1;
+                pc_go = err_addr;
+            end
         end else if (exec) begin
             if (raise) begin
-                if (err_en) pc_d = err_addr;
-            end else if (!step && !stall && !do_halt) pc_d = nx_pc;   // after ERROR the PC shows where it stopped
+                go    = err_en;
+                pc_go = err_addr;
+            end else if (!step && !stall && !do_halt) begin // after ERROR the PC shows where it stopped
+                adv = !jump;
+                go  = jump;
+            end
         end
-        if (cfg_we && (cfg_sel == 4'd4)) pc_d = cfg_data[5:0];
-        if (rst_sm)  pc_d = start_pc;
-        if (rst_cfg) pc_d = 6'd0;
+        if (cfg_we && (cfg_sel == 4'd4)) begin
+            go    = 1'b1;
+            pc_go = cfg_data[5:0];
+        end
+        if (rst_sm) begin
+            go    = 1'b1;
+            pc_go = start_pc;
+        end
+        if (rst_cfg) begin
+            go    = 1'b1;
+            pc_go = 6'd0;
+        end
     end
-    assign pc_next_o = pc_d;
+
+    wire q0 = fetched && (qa == pc);                        // the SRAM gives the word at PC
+    wire q1 = fetched && (qa == pc_next_seq);               // ... the one after it
+    assign fetch_o = go  ? pc_go :
+                     adv ? (q1 ? pc_next_2 : pc_next_seq) :
+                           ((iv || q0) ? pc_next_seq : pc);
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            ir <= 32'd0;
+            iv <= 1'b0;
+            qa <= 6'd0;
+        end else begin
+            qa <= fetch_o;
+            if (fetched && (adv || !iv)) ir <= {q_ext, q_instr};
+            iv <= (go || mem_we) ? 1'b0 : adv ? q1 : (iv || q0);
+        end
+    end
 
     // ------------------------------------------------------------------
     // Registers
@@ -942,7 +1001,7 @@ module pio_sm (
             autopull    <= 1'b0;
             pull_thr    <= 5'd0;
         end else begin
-            pc <= pc_d;
+            pc <= go ? pc_go : adv ? pc_next_seq : pc;
             // Extra actions, once, when the instruction is finished
             tmr_restart <= 4'd0;
             aux_wrap    <= 1'b0;
