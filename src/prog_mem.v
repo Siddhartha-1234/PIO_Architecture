@@ -6,7 +6,8 @@
 //
 // Reads are synchronous: raddr is the address for the NEXT clock (the state machine's next PC), and rdata belongs to the
 // raddr of the last clock. A host write or read uses the port for one clock; fetched = 0 in the clock after it.
-// The RAM is not cleared by a reset: load a program before a state machine runs.
+// The RAM is not cleared by a reset and holds random values after power-up. Guard: a machine whose memory was not
+// written since the reset gets fetched = 0, so it executes nothing (it waits as for a busy memory).
 // USE_MACRO (the layout): the IHP macro. Otherwise a register array with a registered read, the same behaviour.
 
 `default_nettype none
@@ -27,7 +28,7 @@ module prog_mem #(
     // Read ports, one per state machine: the address of the next clock
     input  wire [NUM_SM*AW-1:0] raddr,
     output wire [NUM_SM*32-1:0] rdata,
-    output wire [NUM_SM-1:0]    fetched,    // rdata is the word at the raddr of the last clock
+    output wire [NUM_SM-1:0]    fetched,    // rdata is the word at the raddr of the last clock, and the memory was written
 
     // Read by the host: the word comes one clock after h_sel
     input  wire [NUM_SM-1:0]    h_sel,      // 1 = h_addr instead of raddr. At most one bit, only if that machine is stopped
@@ -37,17 +38,19 @@ module prog_mem #(
 
     localparam XB = (XW > 32) ? 6 : (XW > 16) ? 5 : (XW > 8) ? 4 : 3;
 
-    reg [NUM_SM-1:0] ok, h_was;
+    reg [NUM_SM-1:0] ok, h_was, loaded;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            ok    <= {NUM_SM{1'b0}};
-            h_was <= {NUM_SM{1'b0}};
+            ok     <= {NUM_SM{1'b0}};
+            h_was  <= {NUM_SM{1'b0}};
+            loaded <= {NUM_SM{1'b0}};         // no program since the reset: the SRAM content is random
         end else begin
-            ok    <= ~(we | h_sel);
-            h_was <= h_sel;
+            ok     <= ~(we | h_sel);
+            h_was  <= h_sel;
+            loaded <= loaded | we;            // set by the first write to this memory, cleared only by the reset
         end
     end
-    assign fetched = ok;
+    assign fetched = ok & loaded;
 
     integer h;
     always @(*) begin

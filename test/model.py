@@ -160,6 +160,7 @@ class StateMachine:
     def __init__(self):
         self.mem = [0] * 64
         self.fetched = True                                  # SRAM: False in the clock after the host used this memory
+        self.loaded = False                                  # SRAM guard: no execution before the first write since the chip reset
         self.line = Line()
         self.txq, self.rxq = Queue(), Queue()
         self.start = 0
@@ -572,4 +573,5 @@ class Chip:
                 sm.pc = sm.start = 0
             if "mem" in host and host["mem"][0] >> i & 1:
                 sm.mem[host["mem"][1]] = host["mem"][2]
-            sm.fetched = not ((host["mem"][0] if "mem" in host else 0) | host.get("borrow", 0)) >> i & 1
+                sm.loaded = True
+            sm.fetched = sm.loaded and not ((host["mem"][0] if "mem" in host else 0) | host.get("borrow", 0)) >> i & 1
