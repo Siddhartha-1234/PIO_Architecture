@@ -20,9 +20,9 @@
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "//": "With 0.2 the delay cells took up to 4 ns from slow paths and 60 MHz was missed by 0.7 ns. With 0.1 both are met, with 0.13",
-  "//": "there is a little more hold reserve (+0.09 ns instead of +0.05 ns).",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.13,
+  "//": "Measured from scratch with the tools of the GitHub job (LibreLane 3.1.0), slow corner setup / worst hold after routing:",
+  "//": "0.13 with setup reserve 6: -0.63 / +0.07 ns. 0.15 with setup reserve 8: +0.32 / +0.02 ns, no violation.",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
@@ -40,7 +40,8 @@
 
   "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout of version 3 lost 8.5 ns at the",
   "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5, version 3.1 at 48 MHz 10.",
-  "PL_RESIZER_SETUP_SLACK_MARGIN": 6,
+  "//": "The repair step takes about 85 minutes with 8.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 8,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
   "PL_TIMING_DRIVEN": 1,
