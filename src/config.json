@@ -24,8 +24,8 @@
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "//": "SRAM trial: 0.1 and a setup reserve of 1 are the settings of the early layout sram_60c that routed without overflow.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+  "//": "SRAM chip: 0.3. With 0.2 the paths into the SRAM (its clock arrives late) ended at -0.01 ns after routing.",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.3,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
@@ -38,8 +38,8 @@
 
   "//": "DESIGN_REPAIR_MAX_SLEW_PCT - Margin for slow signals (default 20). The repair steps run before routing and",
   "//": "estimate the wires much shorter than they are, so some nets broke the slew limit after routing.",
-  "//": "75 made up for wire values that were too low. With the real ones 30 is meant to be enough.",
-  "DESIGN_REPAIR_MAX_SLEW_PCT": 30,
+  "//": "75 made up for wire values that were too low. With the real ones 50 gave the most setup slack (30, 65 and 80 gave less).",
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 50,
 
   "//": "LAYERS_RC - Wire resistance (kOhm/um) and capacitance (pF/um) for every step before routing. The tool's own values count",
   "//": "only the capacitance to ground (0.92e-4). With the neighbours the finished layout had 2.0e-4 (ethg_60a: 665 pF on 3.32 m,",
@@ -57,7 +57,7 @@
   "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. Version 3.1 has more logic",
   "//": "between two flip-flops: with 10.5 the step never ended.",
   "//": "With the real wire values above, 3 ns: hold repair after setup repair cost 1.8 ns, so hold is repaired first.",
-  "PL_RESIZER_SETUP_SLACK_MARGIN": 1,
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 3,
   "PL_RESIZER_FIX_HOLD_FIRST": true,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",
