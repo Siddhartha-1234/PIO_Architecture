@@ -20,8 +20,12 @@ change.
 - Version 3.1: program words with a guard (wait for a combination of events, with a time limit), two event counters, compare with numbers,
   replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. The sources have more blocks that do not fit on this chip.
   See `docs/v31.md`.
-- **This branch is a trial at 60 MHz**: version 3.1 with its guards and counters, and 10BASE-T transmit and receive (`docs/ethernet.md`) on the same chip.
+- **This is the 60 MHz chip**: version 3.1 with its guards and counters, 10BASE-T transmit and receive (`docs/ethernet.md`), and the programs in SRAM.
   All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler has no 60 MHz target yet.
+- Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
+  - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written.
+  - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs
+    one more clock at full speed. A clock divider of 2 or more, or a delay on the jump, hides it.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
 The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 60 MHz.

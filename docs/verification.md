@@ -4,17 +4,26 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 
 ## Version 3.1
 
-**Nothing of version 3.1 has run on hardware.** The board results further below belong to version 3.
+**On the FPGA board (HW, 24 Dec 2026):** the 48 MHz version (branch `v3.1`: guards and counters, no Ethernet) passes all 45 protocol cards.
+**The 60 MHz versions, with and without SRAM, have not run on the board yet.** The FPGA build without SRAM meets timing (setup +0.012 ns, LOCAL). The board results further below belong to version 3.
 
 | Check | Result |
 |---|---|
 | Lint (Verilator -Wall), chip build and `V31_FULL` | clean |
 | All tests through the pins, `V31_FULL` (every block built) | 121 / 121 (SIM) |
+| All tests through the pins, Ethernet build at 60 MHz, clean copy of `main` (24 Dec 2026) | 124 / 124 (SIM), each test file in its own run |
+| All tests through the pins, 60 MHz chip with SRAM, commit `205e44d` | 126 / 126 (SIM), with a register array and with the IHP SRAM model |
+| Random tests against the model, 60 MHz chip with SRAM | equal for 60,000 clocks (SIM) |
+| Layout of the 60 MHz chip with SRAM, commit `205e44d`, from scratch (LOCAL) | setup +0.20 ns (slow corner), hold +0.06 ns; 0 violations of setup, hold, LVS, routing, antenna and capacitance; 40,587 cells, 54.4 %. **4 slew violations** on SRAM inputs (worst 0.77 ns, limit 0.60 ns). Magic DRC is off for this chip; the design rules were checked with KLayout in the precheck |
+| Gate-level tests on the netlist of this layout | 124 / 124 (SIM), with the IHP SRAM model. The two random tests are not part of it |
+| Tiny Tapeout precheck of this layout, run locally | 10 / 10 (LOCAL) |
 | All tests through the pins, chip build | 121 / 121 (SIM). Tests of blocks that the chip does not have end at once and count as passed |
 | Unit tests in `test/unit_*` (route, sequencer and Manchester, shifter, timer, guard, host commands, pulses) | all pass (SIM) |
 | Random test against the independent model, 9 seeds of 15,000 clocks | equal (SIM) |
 | Formal (`formal/run.sh`) | no counterexample. Event bank and pin owner for any length; timer as in version 3 for 40 clocks, with any fraction and restart for 14; direct route for 20 |
-| Layout and gate-level tests | see `docs/flow_runs.md` |
+| Layout of the Ethernet build at 60 MHz without SRAM, RTL of commit `f626804` (LOCAL) | setup +0.42 ns (slow corner), hold +0.09 ns; 0 violations of setup, hold, DRC, LVS, antenna, slew and capacitance; 39,961 cells, 53.6 %. The run went on from the saved steps of an earlier run with the same RTL |
+| Gate-level tests on the netlist of this layout | 122 / 122 (SIM). The two random tests are not part of it; tests of missing blocks, and 6 tests without a compiler target at 60 MHz, end at once and count as passed |
+| Official GitHub build | without SRAM (commit `fabff67`): failed, setup -0.63 ns. With SRAM: running on 26 Dec 2026, no result yet |
 
 New protocol tests through the pins: a CAN node with acknowledge, arbitration loss, stuff errors and a wrong CRC (`test_can_node`), JTAG (`test_jtag`), PS/2 in
 both directions (`test_ps2`), SWD (`test_swd`), HDLC and the other blocks (`test_v31`).

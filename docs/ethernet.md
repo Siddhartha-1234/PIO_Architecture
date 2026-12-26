@@ -1,6 +1,6 @@
 # 10BASE-T (block `eth10`, page 0E, 60 MHz version only)
 
-Simulated in RTL only. **Nothing here has been connected to a real cable, transformer, network card or switch, and there is no FPGA result.** Layout results are in `flow_runs.md`.
+Simulated in RTL and on the layout netlist. **Nothing here has been connected to a real cable, transformer, network card or switch, and there is no FPGA result.** Layout results are in `flow_runs.md`.
 A bit is 100 ns = 6 clocks, so the block works only with a 60 MHz clock (at least 100 ppm, as Ethernet asks).
 
 ## What it does
