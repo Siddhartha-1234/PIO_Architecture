@@ -583,5 +583,7 @@ class Chip3(Chip):
             if host.get("rst_cfg", 0) >> i & 1:
                 sm.default_settings()
                 sm.pc = sm.start = 0
+                sm.move = "go"
             if "mem" in host and host["mem"][0] >> i & 1:
                 sm.mem[host["mem"][1]] = host["mem"][2]
+            sm.fetch((host["mem"][0] if "mem" in host else 0) >> i & 1, host.get("borrow", 0) >> i & 1)

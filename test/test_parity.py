@@ -15,23 +15,25 @@ from v3host import V3Host, Recorder
 EVEN, ODD = 0, 1
 
 
+# The delays are on the jumps: a taken jump needs one more clock at full speed, and its delay hides it.
 def sender(odd):
     return [set_("pins", 1), pull(), set_("x", 7), crc_start(), set_("pins", 0, d=7),        # start bit
-            out("pins", 1, d=6), jmp(5, "x--"),              # data: OUT PINS,1 feeds the CRC
+            out("pins", 1), jmp(5, "x--", d=6),              # data: OUT PINS,1 feeds the CRC
             mov("pins", "crc", "~::" if odd else "::", d=7),  # the parity bit is the CRC register, bit 15
-            set_("pins", 1, d=6), jmp(1)]                    # stop bit
+            set_("pins", 1), jmp(1, d=6)]                    # stop bit
 
 
-RECEIVER = [wait(0, "pin", 0), crc_start(), set_("x", 8, d=9),                               # to the centre of bit 0
-            in_("pins", 1, d=6), jmp(3, "x--"),              # 8 data bits and the parity bit
-            crc_check(), in_("null", 7), push(), wait(1, "pin", 0), jmp(0),
-            mov("isr", "null"), wait(1, "pin", 0), jmp(0)]   # error handler (address 10): no push
+# It has four clocks between the parity bit and the next start bit, so it goes back around the wrap (free). A wrong parity
+# goes to the same last instruction (address 9): no push. ISR is cleared at the start of a byte.
+RECEIVER = [wait(0, "pin", 0), crc_start(), mov("isr", "null"), set_("x", 8, d=8),           # to the centre of bit 0
+            in_("pins", 1), jmp(4, "x--", d=6),              # 8 data bits and the parity bit
+            crc_check(), in_("null", 7), push(), wait(1, "pin", 0)]                          # wrap to 0
 
 
 def settings(odd, **k):
     poly, init, _ = crc_settings(1, 1, 0, False)
     assert poly == 0x8000 and init == 0
-    return ((SET_PINS, pin_bases(**k)), (SET_CTRL, ctrl(crc_pins=1, err_en=1)), (SET_ERR, 10), (SET_POLY, poly), (SET_CRCINIT, init),
+    return ((SET_PINS, pin_bases(**k)), (SET_CTRL, ctrl(crc_pins=1, err_en=1)), (SET_ERR, 9), (SET_POLY, poly), (SET_CRCINIT, init),
             (SET_RESIDUE, 0x8000 if odd else 0))
 
 

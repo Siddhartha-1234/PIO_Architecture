@@ -186,11 +186,12 @@ async def test_random_programs(dut):
             if host.get(name):
                 getattr(u, reg).value = int(host[name])
         chip.run = host.get("run", chip.run)
-        # command 0E: the host borrows the read port of a stopped state machine. The model knows nothing about it
+        # command 0E: the host borrows the read port of a stopped state machine. With the SRAM that machine then waits one clock
         which = r2.choice((0, 1, 2)) & ~chip.run
         if which:
             u.rb_mem_sel.value, u.wr_addr.value = which, r2.randrange(64)
             borrowed += 1
+            host["borrow"] = which
         # ------------------------------------------------ the pins
         if r.random() < quiet:
             inputs ^= r.choice((1 << r.randrange(13), 1 << r.randrange(13), r.randrange(1 << 13)))

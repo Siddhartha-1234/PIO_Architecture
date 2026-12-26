@@ -207,6 +207,7 @@ module spi_host #(
     reg        wr_lo;       // commands 0C to 0F: 1 = the next byte is the low byte of a word
     reg        wr_ok;       // command 0C: there is a place for this word
     reg        wr_stop;     // command 0C: a word found no place, take no more in this transaction
+    reg        rb_go_d;     // ... and the program memory (an SRAM) answers one clock after that
     reg        rb_go;       // commands 0E, 0F: fetch the word at wr_addr now
     reg [AW-1:0] wr_addr;   // commands 0D to 0F: address of the next word
 
@@ -423,6 +424,7 @@ module spi_host #(
             wr_ok     <= 1'b0;
             wr_stop   <= 1'b0;
             rb_go     <= 1'b0;
+            rb_go_d   <= 1'b0;
             rb_mem_sel <= {NUM_SM{1'b0}};
             wr_addr   <= {AW{1'b0}};
             bit_cnt   <= 3'd0;
@@ -472,7 +474,8 @@ module spi_host #(
 
             // Commands 0E, 0F: the address was set one clock ago, the word is ready. Well before the next
             // falling edge of SCK
-            if (rb_go) begin
+            rb_go_d <= rb_go;
+            if (rb_go_d) begin
                 tx_next <= is_r32 ? rb_byte : (cmd == 8'h0E) ? rb_mem_word[15:8] : rb_reg_word[15:8];
                 rd_lo   <= (cmd == 8'h0E) ? rb_mem_word[7:0]  : rb_reg_word[7:0];
                 if (!is_r32 || (w_n == 2'd3)) wr_addr <= wr_addr + {{(AW-1){1'b0}}, 1'b1};

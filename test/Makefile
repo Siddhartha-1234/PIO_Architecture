@@ -30,6 +30,9 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_io/verilog/$(PDK_CELL_PREF
 # Newer PDK versions ship the UDP (user-defined primitive) models in a separate file
 VERILOG_SOURCES += $(wildcard $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL_PREFIX)_udp.v)
 VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL_PREFIX)_stdcell.v
+# IHP SRAM model for the two program memories (RM_IHPSG13_1P_64x16_c2); FUNCTIONAL above selects its behavioural part
+VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_sram/verilog/RM_IHPSG13_1P_64x16_c2.v
+VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_sram/verilog/RM_IHPSG13_1P_core_behavioral.v
 
 # this gets copied in by the GDS action workflow
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
@@ -46,8 +49,8 @@ VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 
 # List test modules to run, separated by commas and without the .py suffix:
-# The first four are the tests of version 2.1, unchanged except for the version number. The last six belong to version 3.1.
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd
+# The first four are the tests of version 2.1, unchanged except for the version number.
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd,test_sram
 export V3_ROOT ?= $(PWD)/..
 
 # include cocotb's make rules to take care of the simulator setup

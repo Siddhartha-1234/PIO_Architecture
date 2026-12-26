@@ -15,14 +15,16 @@ capture, a queue route and a debugger. Everything is off after a reset, and then
 - `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
 - `docs/verification.md`: what was checked, how, and what was not.
 
-**This is version 3.1 with Ethernet at 60 MHz.** It adds 10BASE-T transmit and receive (`docs/ethernet.md`), compare with numbers, replay of a queue, HDLC stuffing and a
-four-wire host link (`docs/v31.md`). The guards and the event counters are not built into this chip: together with Ethernet they do not fit 8x4 tiles.
+**This is version 3.1 with Ethernet at 60 MHz and the programs in SRAM.** It has 10BASE-T transmit and receive (`docs/ethernet.md`), program words with a guard, two event
+counters, compare with numbers, replay of a queue, HDLC stuffing and a four-wire host link (`docs/v31.md`). The program memory is one IHP SRAM (64 x 16) for each state machine.
+A taken jump costs one more clock at full speed (`docs/info.md`).
 
-**Status (24 Dec 2026):** clean local layout at 60 MHz: 39,961 cells, 53.6 % utilisation, setup slack +0.42 ns (slow corner), hold slack +0.09 ns, 0 DRC / LVS / antenna
-violations, gate-level tests 122/122 (tests of blocks this chip does not have end at once and count as passed). The FPGA build at 60 MHz meets timing; **Ethernet has not run on the
-board yet**. The official GitHub build has not run for this version.
+**Status (26 Dec 2026, commit `205e44d`):** local layout at 60 MHz from scratch: 40,587 cells, 54.4 % utilisation, setup slack +0.20 ns (slow corner), hold slack +0.06 ns, 0 LVS /
+routing / antenna violations, gate-level tests 124/124, local Tiny Tapeout precheck 10/10. Open: 4 inputs of the SRAMs get a slower edge than the limit of the SRAM (worst 0.77 ns,
+limit 0.60 ns). **This version has not run on the FPGA board yet.**
 
-Other versions: branch `v3.1` (48 MHz, guards and counters, no Ethernet; all 45 protocol cards pass on the FPGA), branch `v3` (version 3), tag `v1`.
+Other versions: branch `backup-main-no-sram` (60 MHz, Ethernet, no SRAM, no guards and counters), branch `v3.1` (48 MHz, guards and counters, no Ethernet; all 45 protocol cards pass on
+the FPGA), branch `v3` (version 3), tag `v1`.
 
 Status of version 3: tests 85/85 in simulation, gate-level tests 83/83, clean local layout (22 Dec 2026): 41,401 cells, 55.7 % utilisation, setup slack +6.49 ns (slow corner), hold slack +0.11 ns at 48 MHz, 0 DRC / LVS / antenna violations. On the FPGA board (22 Dec 2026): all 25 protocols and the V3 cards pass.
 

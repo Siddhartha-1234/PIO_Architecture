@@ -13,3 +13,5 @@ One row per harden. Written by tt-flow-runner/scripts/flow_metrics.py.
 | 2026-12-21 | 6a8359a | engine v3, full version (B2), RTL as in commit 6a8359a; 1 antenna violation | 48.0 | 42062 | 56.0 | 4.18 | 0.10 | 0/0 | 0/0 | 0 | 1 | PASS | PASS | GREEN |
 | 2026-12-22 | 73b90b7+changes | engine v3, two flags registered, 10 rounds of antenna repair (RTL 36bd15b4071c6e65) | 48.0 | 41401 | 55.7 | 6.49 | 0.11 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
 | 2026-12-23 | f626804 | engine v3.1 with Ethernet, guards and counters off: setup reserve 6, hold margin 0.13, slew 82 (RTL ff0aa6da536f0da0) | 60.0 | 39961 | 53.6 | 0.42 | 0.09 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
+| 2026-12-26 | d70fad6 | engine v3.1 with Ethernet, no SRAM, tools of the GitHub job: setup reserve 8, hold margin 0.15, slew 82 (RTL ff0aa6da536f0da0) | 60.0 | 39432 | 53.9 | 0.32 | 0.02 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | GREEN |
+| 2026-12-26 | 205e44d | engine v3.1 with Ethernet, guards, counters and SRAM with a register: setup reserve 3, hold margin 0.3, slew 50 (RTL f0966f334dc76d54); DRC from the precheck | 60.0 | 40587 | 54.4 | 0.20 | 0.06 | 0/0 | 0/0 | 0 | 0 | PASS | PASS | OPEN: 4 slew |

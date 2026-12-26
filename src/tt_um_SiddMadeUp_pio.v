@@ -62,7 +62,8 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM-1:0] host_rxq_pop;
     wire [1:0]        host_irq_clr;
 
-    wire [NUM_SM*AW-1:0] sm_pc;
+    wire [NUM_SM*AW-1:0] sm_pc, sm_pc_next;
+    wire [NUM_SM-1:0]    sm_fetched;
     wire [NUM_SM*32-1:0] sm_instr;      // {guard half, instruction}
     wire [NUM_SM*32-1:0] sm_pin_mask, sm_pin_val, sm_dir_mask, sm_dir_val;
     wire [31:0]          pins_in;
@@ -112,10 +113,10 @@ module tt_um_SiddMadeUp_pio (
 `else
     localparam [15:0] CLK_KHZ = 16'd60000;
     localparam NT = 2, NS = 2, ND = 1;
-    localparam XW = 0;
-    localparam P_GUARD = 0, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
+    localparam XW = 8;
+    localparam P_GUARD = 1, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
     localparam P_SEQ = 0, S_STATES = 8;
-    localparam P_CNT = 0;
+    localparam P_CNT = 1;
     localparam C_CH = 2, C_NUM = 1;
     localparam F_BYTES = 0;
     localparam P_PRX = 0, P_PTX = 0, P_MANCH = 0, P_LINE = 0, P_ETH = 1;
@@ -233,8 +234,9 @@ module tt_um_SiddMadeUp_pio (
         .we    (imem_we),
         .waddr (imem_addr),
         .wdata (imem_data),
-        .raddr (sm_pc),
+        .raddr (sm_pc_next),
         .rdata (sm_instr),
+        .fetched (sm_fetched),
         .h_sel  (rb_mem_sel),
         .h_addr (rb_addr),
         .h_data (rb_mem_word)
@@ -326,8 +328,11 @@ module tt_um_SiddMadeUp_pio (
                 .halted    (sm_halted[s]),
                 .err_code  (sm_err[s*5 +: 5]),
                 .pc_o      (sm_pc[s*AW +: AW]),
-                .instr     (sm_instr[s*32 +: 16]),
-                .ext       (sm_instr[s*32 + 16 +: 16]),
+                .fetch_o   (sm_pc_next[s*AW +: AW]),
+                .fetched   (sm_fetched[s]),
+                .mem_we    (imem_we[s]),
+                .q_instr   (sm_instr[s*32 +: 16]),
+                .q_ext     (sm_instr[s*32 + 16 +: 16]),
                 .gid       (sm_gid[s*4 +: 4]),
                 .g_pass    (sm_gpass[s]),
                 .tid       (sm_tid[s*4 +: 4]),
