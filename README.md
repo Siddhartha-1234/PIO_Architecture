@@ -4,7 +4,7 @@
 
 The default ASIC build combines compact guards and SRAM with the original digital 10BASE-T accelerator. V3.2 adds fractional PIO timing, a frame detector and a programmable 32-bit serial CRC monitor. The independent Manchester codec and line streamer are enabled beside Ethernet. SPI command 0A returns 32 hex. Use compiler target `v32_eth60`.
 
-This is a development build based on upstream 4d7fec6. Physical results and FPGA counts for the earlier revisions below belong to those revisions only.
+The [local V3.2 GDS and timing report](docs/v32_physical.md) records 60 MHz timing closure, the narrow hold margin and remaining electrical warnings. This development build is based on upstream 4d7fec6. Physical results and FPGA counts for the earlier revisions below belong to those revisions only.
 
 ## Original project overview
 

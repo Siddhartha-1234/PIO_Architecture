@@ -24,11 +24,11 @@
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "//": "Repair residual short paths after global routing with estimated wire delays.",
+  "//": "Repair setup first, then protect short paths from hold failures after routing.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.18,
   "RUN_POST_GRT_RESIZER_TIMING": true,
-  "GRT_RESIZER_FIX_HOLD_FIRST": true,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.08,
+  "GRT_RESIZER_FIX_HOLD_FIRST": false,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15,
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.6,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
