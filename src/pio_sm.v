@@ -133,6 +133,8 @@ module pio_sm (
     output wire        ls_end,
     output wire        ls_err,
     output wire        ls_crc_ok,
+    output wire        monitor_start, monitor_feed, monitor_bit,
+    input  wire [15:0] sm_frac,
     output wire [15:0] ls_crc,
     output wire        ls_room,
 
@@ -228,7 +230,13 @@ module pio_sm (
     // ------------------------------------------------------------------
     // Clock divider and the execute strobe
     // ------------------------------------------------------------------
-    wire tick = en && !freeze && ((clkdiv <= 16'd1) || (div_cnt == clkdiv - 16'd1));
+    // Fractional clock enable. Register the next period's carry so the
+    // accumulator is outside the instruction decode and SRAM fetch path.
+    reg [15:0] phase;
+    reg extra;
+    wire [16:0] sum_frac = {1'b0, phase} + {1'b0, sm_frac};
+    wire due = (clkdiv <= 1) || (div_cnt == clkdiv - 16'd1);
+    wire tick = en && !freeze && (extra ? (div_cnt == (clkdiv == 0 ? 16'd1 : clkdiv)) : due);
     assign fresh = !waiting && !imm && !irq_waiting && !ln_loaded && (ln_cnt == 5'd0);
     wire tick_ok = tick && (iv || (delay_cnt != 5'd0));     // a tick without an instruction waits: the divider holds. A delay needs none
     assign slot  = tick_ok && (delay_cnt == 5'd0) && !halted;
@@ -359,6 +367,7 @@ module pio_sm (
         .crc_start_i(crc_start),
         .crc_feed_i (crc_feed),
         .crc_bit_i  (data_bit),
+        .monitor_start(monitor_start), .monitor_feed(monitor_feed), .monitor_bit(monitor_bit),
         .ev_o       (ln_ev),
         .rx_bit    (ln_bit),
         .line_end  (ln_end),
@@ -385,6 +394,19 @@ module pio_sm (
 
     // Waits that may time out: argument bit 4 of PUSH, PULL and of every WAIT except WAIT GPIO
     wire timed = !imm && instr[4] && ((op == OP_PP) || ((op == OP_WAIT) && (a_hi[1:0] != 2'b00)));
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            phase <= 0;
+            extra <= 0;
+        end else if (!en || rst_sm || rst_cfg || (cfg_we && (cfg_sel == 4'd4))) begin
+            phase <= sm_frac;
+            extra <= 0;
+        end else if (tick_ok) begin
+            phase <= sum_frac[15:0];
+            extra <= sum_frac[16];
+        end
+    end
 
     // Ticks of the instruction itself. While it waits for its guard, to_cnt counts the ticks of the guard.
     wire [15:0] to_own = g_wait ? 16'd1 : to_inc;       // with this tick

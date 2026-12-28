@@ -95,7 +95,22 @@ module prog_mem #(
             end
             assign ram_q[s*16 +: 16] = q;
 `endif
-            assign rdata[s*32 +: 16] = ram_q[s*16 +: 16];
+            // A bank may hold stale or unknown data after a partial load.
+            // Reset eligibility per slot without attempting to clear the SRAM.
+            reg [(1<<AW)-1:0] valid;
+            reg read_valid;
+            always @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    valid <= 0;
+                    read_valid <= 0;
+                end else begin
+                    if (we[s]) valid[waddr] <= 1'b1;
+                    read_valid <= !we[s] && valid[a];
+                end
+            end
+            // A stopped host may read retained SRAM after reset (legacy 0E).
+            // h_was implies !fetched, so only the host sees an invalid raw word.
+            assign rdata[s*32 +: 16] = (h_was[s] || read_valid) ? ram_q[s*16 +: 16] : 16'd0;
 
             if (XW > 0) begin : g_x
                 reg [15:0] ext [0:XW-1];

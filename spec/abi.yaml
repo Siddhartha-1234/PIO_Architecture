@@ -650,6 +650,78 @@
    "name": "shifter1_parallel",
    "mask": 3,
    "block": "shifter1"
+  },
+  {
+   "addr": 4096,
+   "name": "sm0_fraction",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4097,
+   "name": "sm1_fraction",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4098,
+   "name": "monitor_ctl",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4099,
+   "name": "monitor_pattern",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4100,
+   "name": "monitor_mask",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4101,
+   "name": "monitor_length",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4102,
+   "name": "monitor_poly_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4103,
+   "name": "monitor_poly_hi",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4104,
+   "name": "monitor_init_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4105,
+   "name": "monitor_init_hi",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4106,
+   "name": "monitor_residue_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4107,
+   "name": "monitor_residue_hi",
+   "mask": 65535,
+   "block": "v32"
   }
  ],
  "status": {
@@ -673,5 +745,18 @@
   "debug_sm1": 32785,
   "edges": 32786,
   "owners": 32787
+ },
+ "v32": {
+  "version": 50,
+  "clock_hz": 60000000,
+  "capability_index": 17,
+  "fraction_bit": 9,
+  "monitor_bit": 10,
+  "readonly": {
+   "crc_lo": 4108,
+   "crc_hi": 4109,
+   "status": 4110,
+   "bits": 4111
+  }
  }
 }

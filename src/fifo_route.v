@@ -428,7 +428,11 @@ module fifo_route #(
                 moves   <= 32'd0;
                 dropped <= 8'd0;
             end else begin
-                if (|push) moves <= moves + ((&push) ? 32'd2 : 32'd1);
+                // High bits increment once on a double push or a carry.
+                // Keep the late route decision out of the incrementer.
+                if (^push) moves[0] <= ~moves[0];
+                if ((&push) || ((|push) && moves[0]))
+                    moves[31:1] <= moves[31:1] + 31'd1;
                 dropped <= sum[8] ? 8'hFF : sum[7:0];
             end
         end

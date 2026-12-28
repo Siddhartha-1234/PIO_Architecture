@@ -326,8 +326,21 @@ class Builder:
         div = self.number(o, "clkdiv", 1, line)
         if "baud" in o:
             ticks, rate = self.number(o, "ticks", 8, line), frequency(o["baud"], line)
-            div = max(1, round(Fraction(self.hz) / (rate * ticks)))
-            real = Fraction(self.hz, div * ticks)
+            if ticks <= 0 or rate <= 0:
+                raise V3Error("E_TIME_03", "positive baud and ticks required", line)
+            if self.t.get("pio_fraction_bits") == 16:
+                period = Fraction(self.hz) / (rate * ticks)
+                q = round(period * 65536)
+                if not 65536 <= q <= 0xffffffff:
+                    raise V3Error("E_TIME_03", "requested PIO tick period outside 1..65535.99998 clocks", line)
+                div, frac = divmod(q, 65536)
+                self.used = True
+                im.put(f"sm{sm}_fraction", frac, line)
+                real = Fraction(self.hz * 65536, q * ticks)
+                im.report.append(f"sm{sm}: Q16.16 divider {div} + {frac}/65536, instantaneous jitter below one core period")
+            else:
+                div = max(1, round(Fraction(self.hz) / (rate * ticks)))
+                real = Fraction(self.hz, div * ticks)
             if abs(real / rate - 1) > Fraction(2, 100):
                 raise V3Error("E_TIME_03", f"{o['baud']} with {ticks} ticks per bit: the nearest rate is {float(real / rate - 1) * 100:+.1f} % off, outside 2 %", line)
             im.report.append(f"{args[0]}: {float(real):.1f} baud ({float(real / rate - 1) * 100:+.2f} %), divider {div}")

@@ -119,7 +119,7 @@ module tt_um_SiddMadeUp_pio (
     localparam P_CNT = 1;
     localparam C_CH = 2, C_NUM = 1;
     localparam F_BYTES = 0;
-    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 0, P_LINE = 0, P_ETH = 1;
+    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 1, P_LINE = 1, P_ETH = 1;
 `endif
     wire                 x_we, x_rd, x_ctl, x_ack, x_clean, x_denied, x_badframe, x_attn;
     wire [15:0]          x_addr, x_data, x_word;
@@ -144,6 +144,8 @@ module tt_um_SiddMadeUp_pio (
     wire [NUM_SM-1:0]    rxq_hold;
     wire [2:0]           quad_out;
     wire                 quad_oe, quad_on;
+    wire [1:0]           monitor_start, monitor_feed, monitor_bit;
+    wire [31:0]          sm_frac;
     wire [7:0]           sm_gid, sm_tid, sm_restart;
     wire [NUM_SM-1:0]    sm_gpass, sm_adm, sm_use, sm_gdone, sm_gfail, sm_gwait, sm_aux_wrap;
     wire [31:0]          sm_limit, sm_aux, ls_crc;
@@ -357,6 +359,8 @@ module tt_um_SiddMadeUp_pio (
                 .ls_end    (ls_end[s]),
                 .ls_err    (ls_err[s]),
                 .ls_crc_ok (ls_crc_ok[s]),
+                .sm_frac(sm_frac[s*16 +: 16]),
+                .monitor_start(monitor_start[s]), .monitor_feed(monitor_feed[s]), .monitor_bit(monitor_bit[s]),
                 .ls_crc    (ls_crc[s*16 +: 16]),
                 .ls_room   (ls_room[s]),
                 .pins_in   (pins_in),
@@ -434,6 +438,8 @@ module tt_um_SiddMadeUp_pio (
         .sm_aux_wrap (sm_aux_wrap),
         .ls_on (ls_on), .ls_go_rx (ls_go_rx), .ls_go_tx (ls_go_tx), .ls_load (ls_load), .ls_bit (ls_bit), .ls_take (ls_take),
         .ls_crc_start (ls_crc_start), .ls_ev (ls_ev), .ls_rx_bit (ls_rx_bit), .ls_end (ls_end), .ls_err (ls_err),
+        .sm_frac(sm_frac),
+        .monitor_start(monitor_start), .monitor_feed(monitor_feed), .monitor_bit(monitor_bit),
         .ls_crc_ok (ls_crc_ok), .ls_crc (ls_crc), .ls_room (ls_room),
         .txq_data (txq_dout), .txq_empty (txq_empty), .txq_full (txq_full), .txq_level (txq_level),
         .rxq_data (rxq_dout), .rxq_empty (rxq_empty), .rxq_full (rxq_full), .rxq_level (rxq_level),

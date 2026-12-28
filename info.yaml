@@ -20,6 +20,7 @@ project:
     - "tt_um_SiddMadeUp_pio.v"
     - "spi_host.v"
     - "prog_mem.v"
+    - "frame_crc.v"
     - "pio_sm.v"
     - "pio_line.v"
     - "pio_pins.v"

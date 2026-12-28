@@ -90,7 +90,7 @@ def snapshot(v3=True):
 # ---------------------------------------------------------------- the seven steps
 def probe(img):
     a = yield [C["version"], 0]
-    if a[1] not in (0x20, 0x21, 0x30, 0x31) or a[1] < img["version"]:           # every version runs the images of the older ones
+    if a[1] not in (0x20, 0x21, 0x30, 0x31, 0x32) or a[1] < img["version"]:           # every version runs the images of the older ones
         raise LoadError("probe", f"the chip answers version {a[1]:02X}, the image is for {img['version']:02X}. Nothing was written")
     if img["version"] >= 0x30:
         want = {"abi": int(img["abi"].replace(".", ""), 10) // 10 << 8, "profile": img["profile"], "khz": img["clock_hz"] // 1000,

@@ -20,10 +20,12 @@ change.
 - Version 3.1: program words with a guard (wait for a combination of events, with a time limit), two event counters, compare with numbers,
   replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. The sources have more blocks that do not fit on this chip.
   See `docs/v31.md`.
-- **This is the 60 MHz chip**: version 3.1 with its guards and counters, 10BASE-T transmit and receive (`docs/ethernet.md`), and the programs in SRAM.
-  All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler has no 60 MHz target yet.
+- V3.2 runs at 60 MHz and retains the dedicated digital 10BASE-T unit. Each PIO engine can add a fraction to its integer divider.
+  A separate serial monitor detects a masked 16-bit sync word and checks a programmable CRC up to 32 bits.
+  Manchester TX/RX and the line streamer are enabled. See `docs/v32.md` and target `v32_eth60`.
+  For counts originally calculated at 48 MHz, recalculate all delay instructions, timeouts and bit periods.
 - Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
-  - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written.
+  - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written. A subsequent partial reload leaves unwritten slots executing JMP 0. Raw SPI readback can still show the retained lower words.
   - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs
     one more clock at full speed. A clock divider of 2 or more, or a delay on the jump, hides it.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
@@ -45,7 +47,7 @@ SPI commands (first byte after CS_n falls):
 | `07 mask` | Clear IRQ flags |
 | `08 sm 00 00` | Error report: {stopped, error, 0, code[4:0]}, then the program address |
 | `09 mask` | Reset: bits 0-1 = state machines, 2-3 = only their queues, 5 = also their settings, 6 = IRQ flags, 7 = release all pins |
-| `0A 00` | Version (31 hex) |
+| `0A 00` | Version (32 hex) |
 | `0B sm 00 ...` | Fast read: status, hi, lo, status, hi, lo, ... for as long as CS_n stays low |
 | `0C sm hi lo hi lo ...` | Fast write to the transmit queue. Every answer byte = free places. A word was taken if the answer on its `lo` byte is not 0. After the first refused word, send the rest again in a new transaction |
 | `0D addr hi lo hi lo ...` | Fast write of program memory, address as in `01`, counts up |

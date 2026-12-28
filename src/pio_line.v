@@ -65,6 +65,7 @@ module pio_line (
     input  wire        crc_start_i, // CRC START
     input  wire        crc_feed_i,  // one bit for the CRC
     input  wire        crc_bit_i,
+    output wire        monitor_start, monitor_feed, monitor_bit,
 
     // To the state machine
     output wire        ev_o,        // a bit event waits
@@ -139,9 +140,12 @@ module pio_line (
     wire go_tx     = ls_on ? ls_go_tx : go_tx_i;
     wire tx_load   = ls_on ? ls_load : tx_load_i;
     wire tx_bit    = ls_on ? ls_bit : tx_bit_i;
-    wire crc_start = ls_on ? ls_crc_start : crc_start_i;
-    wire crc_feed  = ls_on ? (ls_load || (ls_take && ev && !line_end && !tx_mode)) : crc_feed_i;
-    wire crc_bit   = ls_on ? (ls_load ? ls_bit : rx_bit) : crc_bit_i;
+    assign monitor_start = ls_on ? ls_crc_start : crc_start_i;
+    assign monitor_feed = ls_on ? (ls_load || (ls_take && ev && !line_end && !tx_mode)) : crc_feed_i;
+    assign monitor_bit = ls_on ? (ls_load ? ls_bit : rx_bit) : crc_bit_i;
+    wire crc_start = monitor_start;
+    wire crc_feed = monitor_feed;
+    wire crc_bit = monitor_bit;
 
     assign ev_o        = ev && !ls_on;
     assign stuff_err_o = stuff_err && !ls_on;

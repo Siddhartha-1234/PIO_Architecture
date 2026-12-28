@@ -24,9 +24,12 @@
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "//": "SRAM chip: 0.3. With 0.2 the paths into the SRAM (its clock arrives late) ended at -0.01 ns after routing.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.3,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "//": "Repair residual short paths after global routing with estimated wire delays.",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.18,
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "GRT_RESIZER_FIX_HOLD_FIRST": true,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.08,
+  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.6,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
   "//": "and one layout ended with 7 hold violations.",
@@ -56,8 +59,8 @@
   "//": "PL_RESIZER_SETUP_SLACK_MARGIN - Same reason, for setup time (default 0.05 ns). One layout of version 3 lost 8.5 ns at the",
   "//": "slow corner between this repair step and the routed chip and failed. Version 3 used 10.5. Version 3.1 has more logic",
   "//": "between two flip-flops: with 10.5 the step never ended.",
-  "//": "With the real wire values above, 3 ns: hold repair after setup repair cost 1.8 ns, so hold is repaired first.",
-  "PL_RESIZER_SETUP_SLACK_MARGIN": 3,
+  "//": "V3.1 used 3 ns: hold repair after setup repair cost 1.8 ns, so hold is repaired first.",
+  "PL_RESIZER_SETUP_SLACK_MARGIN": 1.8,
   "PL_RESIZER_FIX_HOLD_FIRST": true,
 
   "//": "PL_TIMING_DRIVEN - Place the cells of slow paths close together (18 % less wire).",

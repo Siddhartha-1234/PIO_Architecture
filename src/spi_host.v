@@ -25,7 +25,7 @@
 //                        bits 2, 3 = only empty the queues of state machine 0, 1, which runs on,
 //                        bit 5 = also put the settings of the machines in bits 0, 1 back to the defaults,
 //                        bit 6 = clear the IRQ flags, bit 7 = outputs low, pins released
-//   0A xx                read the design version (31 hex = v3.1, 30 = v3, 21 = v2.1, 20 = v2.0; v1 answers 00)
+//   0A xx                read the design version (32 hex = v3.2, 31 hex = v3.1, 30 = v3, 21 = v2.1, 20 = v2.0; v1 answers 00)
 //   10 index 00 00       read word "index" of the capability table (answered on the last two bytes)
 //   11 ah al dh dl       write one V3 setting          12 ah al 00 00   read a V3 setting or status word
 //   13 mask              set IRQ flags                 14 op            0 disarm, 1 commit, 2 arm, 3 abort, 4 clear settings
@@ -162,7 +162,7 @@ module spi_host #(
     // ------------------------------------------------------------------
     // Synchronise the SPI pins and find SCK edges
     // ------------------------------------------------------------------
-    localparam VERSION = 8'h31;
+    localparam VERSION = 8'h32;
 
     reg [2:0] sck_s;
     reg [1:0] cs_s;

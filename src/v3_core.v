@@ -103,6 +103,8 @@ module v3_core #(
     input  wire [1:0]   ls_end,
     input  wire [1:0]   ls_err,
     input  wire [1:0]   ls_crc_ok,
+    input  wire [1:0]   monitor_start, monitor_feed, monitor_bit,
+    output wire [31:0]  sm_frac,
     input  wire [31:0]  ls_crc,
     input  wire [1:0]   ls_room,
 
@@ -147,7 +149,7 @@ module v3_core #(
     output wire [7:0]   own_oe,
     output wire         own_release
 );
-    localparam [15:0] FEATURES = {7'd0, (P_ETH != 0), 1'b1, (P_LINE != 0), (P_MANCH != 0), (P_PTX != 0),
+    localparam [15:0] FEATURES = {5'd0, 2'b11, (P_ETH != 0), 1'b1, (P_LINE != 0), (P_MANCH != 0), (P_PTX != 0),
                                   (P_PRX != 0), (P_CNT != 0), (P_SEQ != 0), (P_GUARD != 0)};
 
     wire         live, armed, ending, abort, zero, idle;
@@ -169,7 +171,7 @@ module v3_core #(
 
     // Bus to the blocks that keep their own registers:
     // 0 compare, 1 guard, 2 seq, 3 counters, 4 pulse_rx, 5 pulse_tx, 6 route, 7 manch, 8 line, 9 eth10
-    localparam NB = 10;
+    localparam NB = 11; // 10 frame monitor and fractional PIO divider settings
     wire             c_we, c_clr;
     wire [15:0]      c_addr, c_data;
     wire [NB-1:0]    b_hit, b_bad;
@@ -709,12 +711,21 @@ module v3_core #(
         if (!rst_n) fin_q <= 1'b0;
         else        fin_q <= act[15];
     end
+    wire fm_sync, fm_done, fm_error;
+    frame_crc u_frame_crc (
+        .clk(clk), .rst_n(rst_n), .clear(c_clr), .cfg_we(c_we), .cfg_addr(c_addr), .cfg_data(c_data),
+        .cfg_hit(b_hit[10]), .cfg_word(b_word[10*16 +: 16]), .bad(b_bad[10]), .bad_at(b_at[10*16 +: 16]),
+        .armed(armed), .abort(abort), .pause(pause), .zero(zero), .view(view), .view_old(view_old),
+        .feed(monitor_feed), .serial_bit(monitor_bit), .start(monitor_start), .sm_frac(sm_frac),
+        .sync_event(fm_sync), .done_event(fm_done), .error_event(fm_error));
+    // Pulse RX is absent from the Ethernet build. Full simulation retains its events.
+    wire [2:0] frame_events = (P_PRX != 0) ? {prx_bad, pr_sym} : {fm_error, fm_done, fm_sync};
     assign ev = {fault_q,                                       // 63
                  ~rxq_empty,                                    // 62, 61
                  mc_end | ln_done | et_end,                     // 60
                  sq_running, fin_q,                             // 59, 58
                  pt_busy | et_busy,                             // 57
-                 prx_bad, pr_sym,                               // 56, 55, 54
+                 frame_events,                               // 56, 55, 54
                  fr_coll, fr_busy, fr_bad, fr_ok,               // 53 .. 50
                  term,                                          // 49, 48
                  pulse, level,                                  // 47 .. 40, 39 .. 32

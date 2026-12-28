@@ -1,0 +1,8 @@
+# Worked build A of the plan: SPI with both state machines stopped. The host writes bytes to TX1 and reads RX1.
+target v32_eth60
+clock 60MHz
+pin MOSI 8 out
+pin SCK 9 out
+pin CS 10 out
+pin MISO 15 in
+spi_controller rate=1MHz sck=SCK cs=CS mosi=MOSI miso=MISO queue=1 lead=30clk hold=30clk

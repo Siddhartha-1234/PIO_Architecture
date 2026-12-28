@@ -1,4 +1,12 @@
-# PIO-style programmable protocol engine
+# PIO V3.2 · 60 MHz programmable protocol engine
+
+[Architecture and registers](docs/v32.md) · [Fractional divider example](examples/v32_fraction.v3) · [60 MHz SPI example](examples/spi_a5_60.v3) · [Integration tests](test/test_v32.py) · [Full-duplex host scheduling](docs/duplex.md)
+
+The default ASIC build combines compact guards and SRAM with the original digital 10BASE-T accelerator. V3.2 adds fractional PIO timing, a frame detector and a programmable 32-bit serial CRC monitor. The independent Manchester codec and line streamer are enabled beside Ethernet. SPI command 0A returns 32 hex. Use compiler target `v32_eth60`.
+
+This is a development build based on upstream 4d7fec6. Physical results and FPGA counts for the earlier revisions below belong to those revisions only.
+
+## Original project overview
 
 The basic engine for the Jane Street Protocol Emulator ASIC entry (Tiny Tapeout, IHP sg13cmos5l, 8x4 tiles).
 
@@ -15,7 +23,9 @@ capture, a queue route and a debugger. Everything is off after a reset, and then
 - `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
 - `docs/verification.md`: what was checked, how, and what was not.
 
-**This is version 3.1 with Ethernet at 60 MHz and the programs in SRAM.** It has 10BASE-T transmit and receive (`docs/ethernet.md`), program words with a guard, two event
+## Upstream V3.1 history
+
+**V3.1 with Ethernet at 60 MHz and SRAM.** It has 10BASE-T transmit and receive (`docs/ethernet.md`), program words with a guard, two event
 counters, compare with numbers, replay of a queue, HDLC stuffing and a four-wire host link (`docs/v31.md`). The program memory is one IHP SRAM (64 x 16) for each state machine.
 A taken jump costs one more clock at full speed (`docs/info.md`).
 
