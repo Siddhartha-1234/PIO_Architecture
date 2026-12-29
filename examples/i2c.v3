@@ -5,7 +5,7 @@
 #   control   bits 15:14 what follows: 0 another segment, 1 STOP, 2 repeated START.   bits 13:0 number of bits - 1, 0 = no bits
 #   SDA bits  highest first, INVERTED: 1 = pull SDA low
 # A byte is a segment of 9 bits: 8 data bits and the ACK (send 0 to release SDA). The 9 sampled bits come back in RX0.
-# Example, START, address 50 for writing (A0), STOP:  --push 0:0,4008,5F80 --read 0     the answer 0140 has ACK = 0: a device is there
+# Example, START, address 50 for writing (A0), STOP:  --push 0:0,4008,5F00 --read 0     the answer 0140 has ACK = 0: a device is there
 target v31_eth60
 let TICK = 1us
 let LOW = 1
