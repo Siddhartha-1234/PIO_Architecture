@@ -1,6 +1,21 @@
-# V3.2 local GDS and timing at 60 MHz
+# V3.2 GDS and timing at 60 MHz
 
-The local IHP SG13CMOS5L 8 × 4 layout used RTL from `f6511b0` with the post-route repair settings in [config.json](../src/config.json). It includes both 64 × 16 single-port SRAM macros, guarded execution, the fractional dividers, Ethernet, and the programmable frame monitor. The top module is `tt_um_SiddMadeUp_pio`.
+## Choose the settings for the build environment
+
+[The default configuration](../src/config.json) matches [the passing GitHub build at f6511b0](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52311648744). Its GDS, precheck, gate tests and viewer jobs passed. It ran LibreLane 3.1.0 with IHP Ciel revision `e73adb4045731ddec21634146d536380057f6a26`. The [cfd82ec GitHub run](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52344362116) used the same RTL, workflow, clock and PDK. Comparing the resolved configurations showed two differences, both in post-global-route repair.
+
+| Build | First repair | Hold target | Setup slack | Hold slack | Routing errors |
+|---|---|---:|---:|---:|---:|
+| GitHub f6511b0, default | Hold | 80 ps | +0.5069 ns | +0.0447 ns | 0 |
+| GitHub cfd82ec, rejected | Setup | 150 ps | −0.7855 ns | +0.0362 ns | 4 |
+| Local dev4, rejected | Hold | 80 ps | +0.7814 ns | −0.6051 ns | 0 |
+| Local dev4, retained | Setup | 150 ps | +0.1102 ns | +0.0049 ns | 0 |
+
+The failed cloud build had one slow-corner setup violation. The router reported shorts involving the second SRAM on Metal3 and Metal4. The passing GitHub layout used 58.2145% of the core and reported zero LVS and antenna errors. Its electrical warnings include 31 slew, 11 capacitance and 38 fanout violations. Check the reports for the exact GDS selected for release. Never mix timing or verification results from different layouts.
+
+## Local dev4 layout
+
+The local IHP SG13CMOS5L 8 × 4 layout used RTL from `f6511b0` with the two local overrides shown below. It includes both 64 × 16 single-port SRAM macros, guarded execution, the fractional dividers, Ethernet, and the programmable frame monitor. The top module is `tt_um_SiddMadeUp_pio`.
 
 ## What closed timing
 
@@ -24,15 +39,16 @@ The worst setup path goes from SM0 `to_cnt[4]` to `q_ext[5]`. The worst hold pat
 - Magic extraction reported 88 `obsm4` versus `metal4` overlaps at the abstract macro obstructions, identical in the two layouts. The inherited SRAM configuration leaves full GDS DRC to the Tiny Tapeout precheck. Check that report independently of route DRC and LVS.
 - The local GDS SHA-256 is `564beb4b6801a1cfb12636d61708d7206d8f748f2fdd8d14d9a610582997f39f`. A clean GitHub build is a distinct layout. These figures apply only to the local layout. FPGA and physical Ethernet tests are deferred.
 
-## Reproduce and verify
+## Reproduce and verify the local dev4 run
 
-Use the repository's [GDS workflow](../.github/workflows/gds.yaml) for a clean build. The local run used LibreLane 3.1.0.dev4, Tiny Tapeout tools `0922544e6c7f6126047c3fba720b0437fa32a1b8` in `tt/` and Ciel IHP revision `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008`. With the matching Python environment, Docker and PDK installed, run from the repository root.
+Use the repository's [GDS workflow](../.github/workflows/gds.yaml) for a clean build. The local run used LibreLane 3.1.0.dev4, Tiny Tapeout tools `0922544e6c7f6126047c3fba720b0437fa32a1b8` in `tt/` and Ciel IHP revision `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008`. With that specific local toolchain installed, run the following from the repository root. The two command-line overrides apply only to this run. Keep the repository defaults for GitHub.
 
 ```bash
 export PDK=ihp-sg13cmos5l LIBRELANE_TAG=3.1.0.dev4
 tt/tt_tool.py --pdk "$PDK" --create-user-config
 python -m librelane --pdk-root "$PDK_ROOT" --docker-no-tty --dockerized \
   --pdk-root "$PDK_ROOT" --pdk "$PDK" --run-tag v32_clean \
+  -c GRT_RESIZER_FIX_HOLD_FIRST=false -c GRT_RESIZER_HOLD_SLACK_MARGIN=0.15 \
   --hide-progress-bar src/config_merged.json
 ```
 
