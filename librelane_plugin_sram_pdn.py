@@ -1,4 +1,4 @@
-# Copied unmodified from JSpectre20/referee (Apache-2.0) for the SRAM trial (branch v3.1-sram).
+# Copied from JSpectre20/referee (Apache-2.0) for the SRAM trial (branch v3.1-sram). Added here: the step ShortenSramClock (30 Dec 2026).
 # Copied unmodified from MarcosAsh/protocol-emulator (Apache-2.0), commit b024ff622f473f6cac3730ae798057028114d64a.
 # It powers / buffers the program memories' IHP SRAM macros (src/pmem.v); see macro/*/README.md.
 """
@@ -31,6 +31,16 @@ class ExtendPowerStripes(OdbpyStep):
 
     def get_script_path(self):
         return os.path.join(HERE, "odb_sram_stripes.py")
+
+
+@Step.factory.register()
+class ShortenSramClock(OdbpyStep):
+    """Added for PIO_architecture (30 Dec 2026), after OpenROAD.CTS. See odb_sram_clock.py."""
+    id = "Project.ShortenSramClock"
+    name = "Take Delay Buffers Out of the SRAM Clock"
+
+    def get_script_path(self):
+        return os.path.join(HERE, "odb_sram_clock.py")
 
 
 # --- netgen writes IHP SRAM power pin names (VDD!, VSS!, VDDARRAY!) into its

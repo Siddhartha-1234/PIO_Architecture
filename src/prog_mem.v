@@ -108,17 +108,24 @@ module prog_mem #(
 `endif
             // A bank may hold stale or unknown data after a partial load.
             // Reset eligibility per slot without attempting to clear the SRAM.
+            // The bit is looked up with the stored address, in the clock in which the word comes out. The address of the next clock is the
+            // slowest signal of the chip, so it only goes into a register here. No write can come between: valid changes only at a
+            // clock edge with we = 1, and after that edge was_read is 0.
             reg [(1<<AW)-1:0] valid;
-            reg read_valid;
+            reg [AW-1:0] a_was;
+            reg          was_read;
             always @(posedge clk or negedge rst_n) begin
                 if (!rst_n) begin
-                    valid <= 0;
-                    read_valid <= 0;
+                    valid    <= 0;
+                    a_was    <= 0;
+                    was_read <= 1'b0;
                 end else begin
                     if (we[s]) valid[waddr] <= 1'b1;
-                    read_valid <= !we[s] && valid[a];
+                    a_was    <= a;
+                    was_read <= !we[s];
                 end
             end
+            wire read_valid = was_read && valid[a_was];
             // A stopped host may read retained SRAM after reset (legacy 0E).
             // h_was implies !fetched, so only the host sees an invalid raw word.
             assign rdata[s*32 +: 16] = (h_was[s] || read_valid) ? ram_q[s*16 +: 16] : 16'd0;
