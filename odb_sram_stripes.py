@@ -1,4 +1,4 @@
-# Modified for PIO_architecture (SRAM trial, branch v3.1-sram), 25 Dec 2026: MACRO_NAME is the 64 x 16 macro. Otherwise as copied
+# Modified for PIO_architecture: MACRO_NAME is the 64 x 16 macro (25 Dec 2026), shorten_stripes at the end (29 Dec 2026). Otherwise as copied
 # from JSpectre20/referee, which took it unmodified from MarcosAsh/protocol-emulator (Apache-2.0).
 # Copied unmodified from MarcosAsh/protocol-emulator (Apache-2.0), commit b024ff622f473f6cac3730ae798057028114d64a.
 # It powers / buffers the program memories' IHP SRAM macros (src/pmem.v); see macro/*/README.md.
@@ -663,6 +663,60 @@ def extend(reader, layer):
             f"added {added} SRAM-column stripe(s)"
         )
         tidy(net_name, swire, bpin, rails)
+
+    shorten_stripes(block, m, layer, sram_boxes, dbu)
+
+
+# Addition for PIO_architecture (29 Dec 2026). Each SRAM needs 20 VPWR and 20 VGND columns. As full-height stripes with a via stack in
+# every cell row they took about 9 % of the wiring of the whole tile for two macros. Only the columns nearest to the normal pitch stay
+# full height. The others end RISE_UM above the macros: there they still meet the Metal1 rails of about 12 rows.
+RISE_UM = 45.0
+PITCH_UM = 50.0
+
+
+def shorten_stripes(block, m, layer, sram_boxes, dbu):
+    macros = [i.getBBox() for i in block.getInsts() if i.getMaster().isBlock() and is_sram(i.getMaster())]
+    if not macros:
+        return
+    lo, hi = min(b[0] for b in sram_boxes), max(b[1] for b in sram_boxes)
+    core = block.getCoreArea()
+    cut = max(b.yMax() for b in macros) + int(RISE_UM * dbu)
+    if any(b.yMin() > core.yMin() + 20 * dbu for b in macros):
+        raise click.ClickException("shorten_stripes: the SRAMs must be at the bottom edge")
+
+    def mid(b):
+        return (b.xMin() + b.xMax()) // 2
+
+    for name in ("VPWR", "VGND"):
+        net = block.findNet(name)
+        for swire in net.getSWires():
+            stripes = [b for b in swire.getWires() if b.getTechLayer() is not None and b.getTechLayer().getName() == layer
+                       and b.yMax() - b.yMin() > 0.9 * (core.yMax() - core.yMin())]
+            xs = sorted(mid(b) for b in stripes)
+            if not xs:
+                continue
+            keep, t = set(), xs[0]
+            while t <= xs[-1] + dbu:
+                keep.add(min(xs, key=lambda x: abs(x - t)))
+                t += int(PITCH_UM * dbu)
+            short = [b for b in stripes if lo <= mid(b) <= hi and mid(b) not in keep]
+            at = [mid(b) for b in short]
+            vias = 0
+            for b in list(swire.getWires()):
+                if b.getTechLayer() is None and (b.yMin() + b.yMax()) // 2 > cut and any(abs(mid(b) - x) < dbu // 2 for x in at):
+                    odb.dbSBox_destroy(b)
+                    vias += 1
+            for b in short:
+                x0, y0, x1 = b.xMin(), b.yMin(), b.xMax()
+                odb.dbSBox_destroy(b)
+                odb.dbSBox_create(swire, m, x0, y0, x1, cut, "STRIPE")
+            for bterm in net.getBTerms():
+                for bpin in bterm.getBPins():
+                    for b in list(bpin.getBoxes()):
+                        if any(abs(mid(b) - x) < dbu // 2 for x in at):
+                            odb.dbBox_destroy(b)
+            print(f"[INFO] {name}: {len(stripes) - len(short)} stripes stay full height, {len(short)} end at y={cut / dbu:.2f} um, "
+                  f"{vias} via cells removed")
 
 
 if __name__ == "__main__":
