@@ -1,6 +1,5 @@
 # Board self-test: UART in -> SM0 -> route -> SPI out, and the SPI data pin read back by the second shifter. No extra wire.
-target v3_compact
-clock 48MHz
+target v31_eth60
 pin RX 15 in
 pin MOSI 8 out
 pin SCK 9 out

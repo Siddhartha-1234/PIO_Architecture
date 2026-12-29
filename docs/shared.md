@@ -2,7 +2,7 @@
 
 ## Instructions
 
-Each machine has 64 addresses. Each now accepts either a 16-bit instruction or a 32-bit word containing the same instruction plus the 16-bit guard extension. A narrow write clears the guard. Use SPI 0x17 and 0x18 to write and read 32-bit words, high byte first, while stopped. ASIC builds store guard halves in flip-flops. The board can infer an additional RAM per machine and mask unwritten entries.
+Each machine has 64 addresses. Each now accepts either a 16-bit instruction or a 32-bit word containing the same instruction plus the 16-bit guard extension. A narrow write clears the guard. Use SPI 0x17 and 0x18 to write and read 32-bit words, high byte first, while stopped. The guard halves are in a second 64 × 16 SRAM per machine (block RAM on the FPGA). A guard that was not written since the reset reads as 0.
 
 | Bits | Field |
 |---|---|
@@ -15,6 +15,10 @@ Each machine has 64 addresses. Each now accepts either a 16-bit instruction or a
 | 15–13, 12–8, 7–0 | Base opcode, delay or side-set field, arguments |
 
 The [encoding](v31.md) is unchanged. A zero mask always passes. Configure a selector, value and mask for a real wait. The board test requires event 20 (IRQ 0) in guard row 1 and executes slot 63 on both machines. The RTL test also uses a sticky external edge.
+
+## Clock divider
+
+`baud=`, `tick=` and `tick_rate=` use the fraction when the period is not a whole number of clocks. The average rate is then exact to 1/65536 clock, and single ticks differ by one clock. A program with `clkdiv=` or a whole number of clocks has no fraction, and the loader clears the one of the program before.
 
 ## Compile a guarded program
 

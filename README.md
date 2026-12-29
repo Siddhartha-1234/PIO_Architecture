@@ -19,6 +19,11 @@ Host SPI ──┬─► program SRAM + guard extensions ─► SM0 and SM1 ─�
 
 The 10 Mbit/s result is a digital waveform test. Change the settings to send a different frame with CRC-8. Then replace the PIO program to drive a 24-channel TLC5947 without a peripheral-specific RTL change. All three run on the same build. See [registers and instruction layout](docs/shared.md).
 
+## Write your own protocol
+
+One text file per protocol, compiled for this chip with `python -m v3c FILE.v3 --target shared60` (in `tools/`). The guide is `docs/v3c.md`, programs for UART, SPI, I2C,
+CAN, SWD, JTAG, 1-Wire, PS/2, WS2812 and DHT22 are in `examples/`.
+
 ## Reproduce in Linux
 
 Install Python 3.11+, make, Icarus Verilog and its VPI utilities. Run from the repository root.

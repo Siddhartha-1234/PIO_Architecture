@@ -61,5 +61,7 @@
  "matches": 2,
  "deadlines": 1,
  "route": true,
- "pio_fraction_bits": 16
+ "pio_fraction_bits": 16,
+ "fraction": true,
+ "slow_jump": true
 }

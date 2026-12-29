@@ -24,6 +24,7 @@ change.
   64 addresses in each machine now has a 16-bit guard extension. The Manchester transmitter can send a
   programmable prefix, FIFO data, optional zero fill and a 1–32 bit CRC. Ethernet is one digital transmit
   example. This design has no dedicated Ethernet receiver or link maintenance. See `docs/shared.md`.
+- The compiler's target for this chip is `shared60` (`docs/v3c.md`). Bit times in this text that are given for 48 MHz are 1.25 times as fast here.
 - Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
   - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written. A subsequent partial reload leaves unwritten slots executing JMP 0. Raw SPI readback can still show the retained lower words.
   - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs

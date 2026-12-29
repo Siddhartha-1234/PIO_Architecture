@@ -139,6 +139,16 @@ async def test_v32_compiler_fraction(dut):
     t = [i for i, _ in edges(rec.pin(10))]
     assert len(t) >= 800 and all(v-u == 5 for u,v in zip(t,t[2:]))
     assert set(v-u for u,v in zip(t,t[1:])) == {2,3}
+    # a program with a whole divider afterwards must not inherit the fraction
+    whole = source.replace('12000000baud', '15000000baud')
+    img = pack(compile_text(whole), whole, 'whole')
+    assert not [a for a, _ in img['v3'] if a in (0x1000, 0x1001)]
+    await do(h, loader.bring_up(img))
+    rec = Recorder(dut)
+    await h.cycles(400)
+    rec.on = False
+    t = [i for i, _ in edges(rec.pin(10))]
+    assert len(t) >= 100 and set(v-u for u,v in zip(t,t[1:])) == {2}
 
 
 @cocotb.test()

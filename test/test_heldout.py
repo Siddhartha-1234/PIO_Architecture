@@ -9,11 +9,10 @@ Gray code, and a monoflop: only after 25 us without a clock edge the next readin
 import cocotb
 from cocotb.triggers import FallingEdge
 
-from test import CLOCK_HZ
-from test_images import do, example, loader
+from test_images import clk, do, example, loader
 from v3host import V3Host, Recorder, edges
 
-BITS, MONOFLOP = 13, 25 * 48                                 # clocks
+BITS, MONOFLOP = 13, clk(25)                                 # clocks
 
 
 class Encoder:
@@ -57,9 +56,6 @@ def gray(v):
 
 @cocotb.test()
 async def test_ssi_encoder(dut):
-    if CLOCK_HZ != 48000000:                                 # the compiler has only targets for 48 MHz (targets/)
-        dut._log.warning("SKIPPED: no compiler target for this clock")
-        return
     host = V3Host(dut)
     await host.reset()
     img = example("ssi_encoder")
@@ -69,17 +65,16 @@ async def test_ssi_encoder(dut):
     got = []
     for i, pos in enumerate((0, 1, 0x1FFF, 0x1234, 0x0AAA)):
         enc.position = pos
-        await host.cycles(4800 - 700)
+        await host.cycles(clk(100) - 700)
         got += await do(host, loader.read(1))
         await host.cycles(700)
     assert len(got) >= 5 and all(w >> 13 == 1 for w in got), [hex(w) for w in got]       # the idle level comes first
     n = len(got)
     assert [gray(w & 0x1FFF) for w in got] == enc.frozen[:n], ([hex(gray(w & 0x1FFF)) for w in got], enc.frozen)
     assert {0x1FFF, 0x1234, 0x0AAA} <= set(enc.frozen[:n])
-    clk = edges(rec.pin(9))
-    falls = [t for t, v in clk if not v]
+    falls = [t for t, v in edges(rec.pin(9)) if not v]
     first = [t for a, t in zip([-10**6, *falls], falls) if t - a > MONOFLOP][1:]       # (the recording began inside a burst)
-    assert {b - a for a, b in zip(first, first[1:])} == {4800}, "one reading every 100 us, exactly"
+    assert {b - a for a, b in zip(first, first[1:])} == {clk(100)}, "one reading every 100 us, exactly"
     assert await host.events() == 0
     # what a missing encoder looks like: the line stays high, all ones
     s = await do(host, loader.finish(img))

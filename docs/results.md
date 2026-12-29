@@ -24,7 +24,19 @@ The same local 60 MHz IHP synthesis configuration produced the following standar
 | Original V3.2 | 541,073 | 4,864 |
 | Shared path | 645,045 | 6,578 |
 
-The net increase is **19.2%**. The extra 112 guard halves add 1,792 stored bits plus selection logic, outweighing the removal of the dedicated block. The experiment synthesized with zero unmapped cells. See the [baseline](synthesis/baseline.rpt) and [experimental](synthesis/shared.rpt) reports. Routed utilization, timing and DRC must be measured separately. If guard storage dominates after routing, compare upper-half SRAM with the same logical interface before committing to a physical implementation.
+The net increase is **19.2%**. The extra 112 guard halves add 1,792 stored bits plus selection logic, outweighing the removal of the dedicated block. The experiment synthesized with zero unmapped cells. See the [baseline](synthesis/baseline.rpt) and [experimental](synthesis/shared.rpt) reports. Routed utilization, timing and DRC must be measured separately. This is the version with guards in flip-flops. See below for the one with guards in SRAM.
+
+## Guards in SRAM (follow-up)
+
+The comparison suggested above was made: the guard halves are now in two more 64×16 SRAMs. Synthesis with the tools and settings of the GitHub job (LibreLane 3.1.0), standard cells without the macros:
+
+| Version | Standard cells in µm² | Resettable flip-flops | SRAM macros (15,240 µm² each) | Sum in µm² |
+|---|---:|---:|---:|---:|
+| V3.1 (commit 205e44d, guards on 8 words, Ethernet unit) | 477,475 | 4,266 | 2 | 507,956 |
+| Shared path, guards in flip-flops | 660,756 | 6,617 | 2 | 691,237 |
+| Shared path, guards in SRAM | 518,421 | 4,537 | 4 | 579,383 |
+
+These are synthesis numbers. Placement, routing and timing are separate.
 
 ## FPGA implementation
 

@@ -4,10 +4,21 @@
 
 SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 
+## Compiler and example programs (29 Dec 2026)
+
+| Check | Result |
+|---|---|
+| Wrong descriptions, `tools/test_v3c.py` | 96 of 96 refused with the expected message |
+| Damaged examples, same file | 60,000 random ones: no crash, and everything accepted passes the second checker |
+| Examples against the programs that passed on the board (`compiler/tests/test_cards.py`, needs the FPGA repository) | same words and settings at 48 and 60 MHz for UART, SPI (all modes, both roles), I2C, 1-Wire, PS/2, JTAG and SWD. Known differences: CAN has two more words that set its output to 1 before anything else, WS2812 has the times of the data sheet |
+| From the text to the pins, 60 MHz, `test_images.py`, `test_heldout.py`, `test_examples.py` | 13 of 13 (SIM). `test_examples.py` is not part of the gate-level tests |
+| A protocol from no plan: DHT22 | written only with `docs/v3c.md`. The first text was refused (a delay too long for one instruction), the second one worked. Sensor times from memory, model and program by the same author: no proof for a real sensor |
+
 ## Version 3.1
 
 **On the FPGA board (HW, 24 Dec 2026):** the 48 MHz version (branch `v3.1`: guards and counters, no Ethernet) passes all 45 protocol cards.
-**The 60 MHz versions, with and without SRAM, have not run on the board yet.** The FPGA build without SRAM meets timing (setup +0.012 ns, LOCAL). The board results further below belong to version 3.
+**The 60 MHz version with program memory in RAM (HW, 28 Dec 2026)** passes 44 of 45 protocol cards, the program memory test, and 20 of 20 Ethernet frames in a loop. The
+FPGA has its own block RAM there, not the IHP SRAM. The 45th card had an image for 48 MHz only; its new 60 MHz image passes in simulation (SIM). The board results further below belong to version 3.
 
 | Check | Result |
 |---|---|
