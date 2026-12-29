@@ -1,4 +1,4 @@
-# Copied from JSpectre20/referee (Apache-2.0) for the SRAM trial (branch v3.1-sram). Added here: the step ShortenSramClock (30 Dec 2026).
+# Copied from JSpectre20/referee (Apache-2.0) for the SRAM trial (branch v3.1-sram). Added here: the steps ShortenSramClock and PlaceWithReserve (30 Dec 2026).
 # Copied unmodified from MarcosAsh/protocol-emulator (Apache-2.0), commit b024ff622f473f6cac3730ae798057028114d64a.
 # It powers / buffers the program memories' IHP SRAM macros (src/pmem.v); see macro/*/README.md.
 """
@@ -20,6 +20,7 @@ import os
 
 from librelane.steps import Step
 from librelane.steps.odb import OdbpyStep
+from librelane.steps.openroad import GlobalPlacement
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -41,6 +42,20 @@ class ShortenSramClock(OdbpyStep):
 
     def get_script_path(self):
         return os.path.join(HERE, "odb_sram_clock.py")
+
+
+@Step.factory.register()
+class PlaceWithReserve(GlobalPlacement):
+    """Added for PIO_architecture (30 Dec 2026), in place of OpenROAD.GlobalPlacement: the same step, but it spreads the cells as if the
+    router kept 10 % of every layer free. GRT_ADJUSTMENT (src/config.json, 0.02) is then only the reserve of the router itself. The tool
+    has one setting for both. With 10 % in the router, large clock wires made detours of twice their length and hold time failed."""
+    id = "Project.PlaceWithReserve"
+    name = "Global Placement With 10 % Routing Reserve"
+
+    def prepare_env(self, env, state):
+        env = super().prepare_env(env, state)
+        env["GRT_ADJUSTMENT"] = "0.10"
+        return env
 
 
 # --- netgen writes IHP SRAM power pin names (VDD!, VSS!, VDDARRAY!) into its
