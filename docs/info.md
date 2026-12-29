@@ -21,7 +21,7 @@ change.
   replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. The sources have more blocks that do not fit on this chip.
   See `docs/v31.md`.
 - **This is the 60 MHz chip**: version 3.1 with its guards and counters, 10BASE-T transmit and receive (`docs/ethernet.md`), and the programs in SRAM.
-  All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler has no 60 MHz target yet.
+  All bit times in this text that are given for 48 MHz are 1.25 times as fast here for the same settings. The compiler's target for this chip is `v31_eth60` (`docs/v3c.md`).
 - Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
   - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written.
   - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs

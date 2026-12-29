@@ -1,5 +1,5 @@
 # A UART in both directions without a program: 1 Mbaud, 10-bit words (start bit, 8 data bits, stop bit).
-target v3_compact
+target v31_eth60
 pin TX 8 out
 pin RX 15 in
 uart_tx baud=1Mbaud pin=TX queue=0

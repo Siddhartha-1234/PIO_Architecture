@@ -11,7 +11,8 @@ Version 3 (`docs/v3.md`) adds hardware that moves data by itself: timers, shifte
 capture, a queue route and a debugger. Everything is off after a reset, and then the chip behaves as version 2.1.
 
 - `spec/abi.yaml`: the interface as data. `targets/`: the chip variants.
-- `tools/v3c/`: the compiler from a protocol description to a chip image (`docs/v3c.md`). `runtime/`: the loader. `examples/`: descriptions.
+- `tools/v3c/`: the assembler and compiler, from one text file to a chip image. **Write your own protocol: `docs/v3c.md`.** `runtime/`: the loader.
+- `examples/`: UART, SPI (controller and target, all modes), I2C, CAN, SWD, JTAG, 1-Wire, PS/2, WS2812, DHT22 and more. `test/test_examples.py` runs them on the chip code.
 - `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
 - `docs/verification.md`: what was checked, how, and what was not.
 
@@ -21,7 +22,10 @@ A taken jump costs one more clock at full speed (`docs/info.md`).
 
 **Status (26 Dec 2026, commit `205e44d`):** local layout at 60 MHz from scratch: 40,587 cells, 54.4 % utilisation, setup slack +0.20 ns (slow corner), hold slack +0.06 ns, 0 LVS /
 routing / antenna violations, gate-level tests 124/124, local Tiny Tapeout precheck 10/10. Open: 4 inputs of the SRAMs get a slower edge than the limit of the SRAM (worst 0.77 ns,
-limit 0.60 ns). **This version has not run on the FPGA board yet.**
+limit 0.60 ns).
+GitHub: gds, precheck, gl_test, test and docs pass. **On the FPGA board (28 Dec 2026, 60 MHz, with block RAM in place of the IHP SRAM):** 44 of 45 protocol cards pass, the
+program memory test passes, Ethernet 20 of 20 frames in a loop from output to input (no real cable or partner). The 45th card was a compiled image for 48 MHz only.
+It now has a 60 MHz image, which passes in simulation and has not run on the board yet.
 
 Other versions: branch `backup-main-no-sram` (60 MHz, Ethernet, no SRAM, no guards and counters), branch `v3.1` (48 MHz, guards and counters, no Ethernet; all 45 protocol cards pass on
 the FPGA), branch `v3` (version 3), tag `v1`.

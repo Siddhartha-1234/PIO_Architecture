@@ -1,23 +1,73 @@
 # v3c: from a protocol description to a chip image
 
-No HDL synthesis: the compiler writes program words and settings for the chip that already exists. It needs only Python 3.10 or later.
+You describe a protocol in one text file. The compiler writes the program words and the settings for the chip that already exists. Nothing is synthesised.
+It needs only Python 3.10 or later, no packages.
 
 ```
-PYTHONPATH=tools python -m v3c examples/uart_to_spi.v3 -o out
+python -m v3c examples/uart.v3 -o out                                    in the compiler folder
+PYTHONPATH=tools python -m v3c examples/uart.v3 -o out                   in the chip repository
+python -m v3c examples/uart.v3 -D BAUD=9600baud --target v3_compact      other constants, another chip
 ```
 
-writes `out/uart_to_spi.image.json` (for the loader), `.lst` (to read) and one `.hex` file per program. If anything is wrong it writes nothing
+It writes `out/uart.image.json` (for the loader), `.lst` (to read) and one `.hex` file for each program. If anything is wrong it writes nothing
 and prints one message with a code and the source line.
 
-## Language
+## Write your own protocol
+
+**1. Can the chip hold it?** Two state machines with 64 words each, two work registers (X, Y) of 16 bits, a queue of 8 words in each direction
+for each machine. Pins 0-7 go both ways, 8-14 are outputs, 15-19 are inputs. One tick is one chip clock (16.7 ns) or a multiple of it.
+
+**2. Is it only "shift bits with a clock"?** Then you may need no program: `spi_controller`, `uart_tx`, `uart_rx`, or a `timer` with a `shift`.
+
+**3. Otherwise write a program.** Start with the smallest thing that moves a pin. This sends 16 bits with a clock:
+
+```
+target v31_eth60
+pin DATA 8 out
+pin CLK 9 out
+
+program sm0 tick=500ns out=DATA side=CLK out_shift=left
+start:
+    pull side 0             # wait for a word from the host
+    set x 15 side 0
+bit:
+    out pins 1 side 0       # next bit, highest first, clock low
+    jmp x-- bit side 1      # clock high. 16 times
+.end
+```
+
+**4. Compile it and read the listing.** It shows every rate and time that was made, who owns each pin, and the words.
+
+**5. Look at the load sequence without a board, then use one:**
+
+```
+python runtime/run_image.py out/mine.image.json --dry-run --push 0:A5C3
+python runtime/run_image.py out/mine.image.json --port COM18 --push 0:A5C3 --read 0
+```
+
+**6. Test it against something that does not come from you**: a real part, a logic analyzer, or a model written from the data sheet.
+`test/test_examples.py` in the chip repository shows how a compiled text runs on the chip code.
+
+## Examples
+
+| File | What it is |
+|---|---|
+| `uart`, `spi_controller`, `spi_controller_cpha1`, `spi_target`, `spi_target_cpha1`, `i2c` | the required protocols as programs. The two SPI files cover modes 0/2 and 1/3 |
+| `ws2812`, `onewire`, `ps2`, `jtag`, `swd`, `can` | protocols with exact times, open-drain lines, foreign clocks, CRC, arbitration |
+| `uart_loop`, `spi_a5`, `sensor_poll`, `ssi_encoder` | timers and shifters only, no program |
+| `uart_to_spi`, `bridge_loop` | a program, the queue route and a shifter together |
+| `spi_sideset` | SPI in two instructions |
+
+## Statements
 
 One statement per line, `#` starts a comment. Quantities need a unit: `1MHz`, `115200baud`, `500ns`, `24clk`.
 
 | Statement | Meaning |
 |---|---|
-| `target v3_compact` | which chip (`targets/*.json`): `v3_compact`, `v3_b1`, `v21` |
-| `clock 48MHz` | optional, checked against the target |
-| `pin NAME number in / out / inout / opendrain` | names a pin |
+| `target v31_eth60` | which chip (`targets/*.json`): `v31_eth60` (60 MHz, the submission), `v3_compact` and `v3_b1` (48 MHz), `v21`. `--target` replaces it |
+| `let NAME = value` | a constant. Every later whole word `NAME` becomes the value. `-D NAME=value` replaces it |
+| `clock 60MHz` | optional, checked against the target |
+| `pin NAME number in / out / inout / opendrain [shared]` | names a pin. `shared`: both programs may drive it |
 | `timer NAME burst rate= bits= [clk= sel= lead= hold= mode= trigger= tolerance=] [sel_high]` | also `single time=`, `pwm high= low=`, `stamp` |
 | `shift NAME tx / rx pin= width= timer= queue= [order=msb/lsb idle=]` | `timer=external` uses the edges named sample, launch, start |
 | `route rx0 -> tx1` | or `rx1 -> tx0` |
@@ -29,29 +79,83 @@ One statement per line, `#` starts a comment. Quantities need a unit: `1MHz`, `1
 | `loss detected` | accept that a source that cannot be stopped may be faster than the output |
 | `spi_controller rate= sck= cs= [mosi= miso= width= words= mode= order= queue=]` | template: one timer, one or two shifters |
 | `uart_tx baud= pin= queue=`, `uart_rx ...` | templates: 10-bit words with start and stop bit |
-| `program sm0 [clkdiv= / baud= ticks= in= out= set= side= jmp_pin= autopull= autopush= crc=w:poly:init timeout= ...] [far] [jmp_low] [crc_pins]` ... `.end` | a program in text |
+| `program sm0 options` ... `.end` | a program in text, see below |
 
-Instructions are those of `docs/info.md` in lower case: `wait 0 pin 0 timed`, `in pins 1 [6]`, `jmp x-- loop`, `ldi y 0x2D80`, `mov pins ~x`, `crc check`,
-`line rx`. `label:` marks an address; `start:` is the first instruction. `.wrap_target`, `.wrap` and `.error` mark the loop and the error handler.
+A timer rate that is not a whole number of clocks uses the fraction of the timer (60 MHz chip): the average is exact, and half periods differ by one clock.
+
+## Options of a program
+
+| Option | Meaning |
+|---|---|
+| `tick=1us`, `tick_rate=12MHz`, `clkdiv=60`, or `baud=115200baud ticks=8` | how long one tick is. Without it one tick is one clock |
+| `in= out= set= side= jmp_pin=` | the first pin of each group. `set_count=` pins for SET, `out_count=` pins for MOV PINS. `out pins n` drives n pins |
+| `side_dirs` | side-set switches the direction of the pin, not its level |
+| `out_shift=left/right`, `in_shift=` | left = highest bit first. Without it: right, lowest bit first |
+| `autopull=n`, `autopush=n` | the queue is used by itself after n bits |
+| `timeout=16ms` (or ticks) | the limit of instructions with `timed`, then error 1 |
+| `crc=width:polynomial:start[:inverted]`, `residue=`, `crc_pins` | the CRC unit. `crc_pins`: every IN and OUT of one pin goes through it |
+| `line=PIN line_tx=PIN bit_rate= sample=75% stuff=none/can/usb/hdlc`, `nrzi diff resync fall_only check` | the line unit: follows the sender's clock, codes and stuffs bits |
+| `watch=PIN,PIN` | pins for `wait change` |
+| `far` | more than 32 words: jumps reach all 64, with a delay of at most 15 |
+| `jmp_low`, `jmp_line` | JMP PIN jumps at 0, or looks at the line unit |
+| `tolerance=5%` | how far a time in `[ ]` may be off |
+
+## Instructions
+
+| Text | What it does |
+|---|---|
+| `jmp [cond] label` | cond: `!x` `x--` `!y` `y--` `x!=y` `pin` `!osre`. `x--` tests, then counts down |
+| `wait 0/1 gpio PIN`, `wait 0/1 pin PIN [timed]`, `wait 0/1 irq 0` | `gpio` any pin, `pin` counts from `in=`. Names or numbers |
+| `wait change [timed]`, `wait bit [timed]` | a watched pin changed; the next bit of the line unit |
+| `in source n` | source: `pins x y null line status isr osr`, 1 to 16 bits into ISR |
+| `out destination n` | destination: `pins x y null pindirs pc isr line`, from OSR |
+| `push [noblock] [timed]`, `pull [noblock] [timed]` | ISR to the receive queue, transmit queue to OSR |
+| `mov destination [~ or ::]source` | `~` inverts, `::` reverses. Destinations `pins x y pc isr osr`, sources also `null crc status` |
+| `set pins/x/y/pindirs value` | 0 to 31 |
+| `ldi x/y/isr/osr value` | 16-bit constant, two words |
+| `irq n`, `irq clear n`, `irq wait n` | flag 0 or 1 |
+| `crc start`, `crc check`, `line rx`, `line tx`, `clear_events` | the CRC and line units |
+| `report n`, `error n` | report a code and go on, or stop |
+| `nop` | |
+
+- `label:` marks an address, `start:` is the first instruction. `.wrap_target`, `.wrap` and `.error` mark the loop and the error handler. Without marks
+  the whole program is the loop.
+- **An open-drain pin**: use `pindirs`. 1 pulls the line low, 0 lets it go.
+- `side 0` or `side 1` at the end sets the side pin in the same tick. With `side=` every instruction needs it.
+
+**Delays.** `[6]` waits 6 ticks more, as on other chips of this kind. `[400ns]` means that the instruction lasts 400 ns in all. The compiler counts the
+ticks for the chosen chip, prints the time it made, and refuses if it is too far off. `[400ns-1]` leaves one tick for a neighbour, `[400ns-jump]` leaves the
+time of a taken jump. The most is 32 ticks (`far` jumps 16, with side-set 16 or 8).
+
+**The extra clock.** On the 60 MHz chip a taken jump without a delay lasts 2 clocks when the tick is one clock, because the program is in SRAM. The listing
+warns about the lines. `-jump` in a time takes it into account. Computed jumps (`mov pc`, `out pc`) have it too, without a warning.
 
 ## What is checked
 
-1. Units, names, directions, widths. 2. One owner per pin and per queue end; the message names both. 3. Rates: the nearest divider must be inside the
-tolerance (1 % unless given), minimum times are rounded up. 4. Program size with constants and handler. 5. A route needs a user at both ends, and its output
-must be faster than an input that cannot wait. 6. A filter must be shorter than half a bit. 7. ACK bits must not go into a CRC.
+1. Units, names, directions, widths, every word of an instruction. 2. One owner per pin and per queue end; the message names both. 3. Rates: the nearest
+divider must be inside the tolerance, minimum times are rounded up. 4. Program size, labels, jump targets. 5. A route needs a user at both ends, and its
+output must be faster than an input that cannot wait. 6. A filter must be shorter than half a bit. 7. ACK bits must not go into a CRC.
 Then `verify.py`, which shares no code with the compiler, reads the image back and checks it again.
+
+Not checked: whether the program does what you mean, and the time of a path through several instructions.
 
 | Code | Example |
 |---|---|
-| `E_PIN_02` | pin 15 is input-only, requested as data of s |
+| `E_ASM_05` | `set foo 1`: no destination 'foo', one of pins, x, y, pindirs |
+| `E_ASM_08` | this instruction can last at most 32 ticks = 32000 ns here, 40 are asked. Put a 'nop [...]' behind it, or use a longer tick |
 | `E_PIN_04` | pin 8 already used by data of spi_tx, also requested by SM0 |
-| `E_ROUTE_04` | TX1 out already used by spi_tx, also requested by SM1 |
-| `E_TIME_03` | 7 MHz requested, nearest legal rate 8 MHz is +14.3 % off |
+| `E_TIME_03` | tick=30ns: the nearest rate is +44.0 % off, outside 1 % |
+| `E_TIME_08` | [30ns]: one tick is 20.83 ns, the nearest time is 20.833 ns, outside 5 % |
 | `E_STORE_01` | 66 words with the handler and constants, available 64 |
 | `E_CRC_02` | ACK would be included in the protected data stream |
 | `E_RATE_01` | 23041 words/s come in but only 5990 can go out |
 
-`tools/test_v3c.py` has a wrong description for each message.
+`test_v3c.py` has a wrong description for each kind of message, and damages the examples at random: the compiler may refuse them, but never crash.
+
+## Not supported by the compiler
+
+The chip has these, but there is no statement for them yet: Ethernet, guards, event counters, compare with numbers, parallel receive, replay, packing. Use the
+registers directly (`docs/v31.md`, `docs/ethernet.md`).
 
 ## Loading
 

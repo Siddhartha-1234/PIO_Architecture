@@ -48,9 +48,14 @@ COMPILE_ARGS 		+= $(DEFS)
 VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 
+comma := ,
 # List test modules to run, separated by commas and without the .py suffix:
 # The first four are the tests of version 2.1, unchanged except for the version number.
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd,test_sram
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_examples,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd,test_sram
+ifeq ($(GATES),yes)
+# The example programs run on the RTL only: they add nothing about the netlist, and minutes of UART and I2C take hours there.
+override COCOTB_TEST_MODULES := $(subst $(comma)test_examples,,$(COCOTB_TEST_MODULES))
+endif
 export V3_ROOT ?= $(PWD)/..
 
 # include cocotb's make rules to take care of the simulator setup

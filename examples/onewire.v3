@@ -1,0 +1,56 @@
+# 1-Wire controller (DS18B20 and others). The chip checks the CRC-8 of the answer. DQ needs a pull-up of 4.7 kOhm.
+#
+# After the reset pulse the first word in RX0 is the presence: 0000 = a device answered, 8000 = nobody.
+# Then the host sends segments to TX0: a control word (bit 0 start the CRC here, bit 1 check the CRC, bits 15:2 slots - 1), then the slots, lowest
+# bit first, 16 in a word. A slot with 1 also reads, so reading is sending FFFF. Samples come back 16 in a word.
+# The word after the check arrives only if the CRC is right. A wrong CRC stops the program with error 2.
+# Example, READ ROM:  --push 0:1C,33,FD,FFFF,FFFF,FFFF,FFFF,2 --read 0
+target v31_eth60
+pin DQ 0 opendrain
+
+program sm0 tick=1us set=DQ in=DQ autopush=16 autopull=16 crc=8:0x31:0 crc_pins
+start:
+    set pindirs 1           # reset: 480 us low
+    set x 14
+low:
+    jmp x-- low [31]
+    set pindirs 0 [31]
+    jmp sample [31]
+sample:
+    in pins 1               # presence, 66 us after the release
+    set x 12
+rest:
+    jmp x-- rest [31]
+    push
+.wrap_target
+segment:
+    pull                    # control word. This also throws away unused bits
+    out y 1
+    jmp !y nostart
+    crc start
+    mov isr null
+nostart:
+    out y 1
+    jmp y-- check
+    out x 14
+slot:
+    out y 1                 # the bit first: if the host is late, the line is still released
+    set pindirs 1 [6]       # the slot begins
+    jmp !y zero
+    set pindirs 0 [6]       # write 1, or read: release after 8 us
+    in pins 1 [31]          # sample at 15 us
+    jmp end [15]
+zero:
+    jmp stay [6]
+stay:
+    in pins 1 [31]
+    jmp end [15]
+end:
+    set pindirs 0 [2]
+    jmp x-- slot
+    jmp segment
+check:
+    crc check
+    push
+.wrap
+.end

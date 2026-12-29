@@ -1,6 +1,5 @@
 # Worked build B with checks: UART in (115200 8N1) -> SPI out. After the arm the host does nothing.
-target v3_compact
-clock 48MHz
+target v31_eth60
 pin RX 15 in
 pin MOSI 8 out
 pin SCK 9 out

@@ -1,0 +1,54 @@
+# I2C controller with ACK, repeated START, STOP and clock stretching. SDA and SCL need pull-ups of 4.7 kOhm.
+# 100 kHz as written. 400 kHz: -D TICK=250ns -D LOW=2 -D HIGH=1
+#
+# The host sends to TX0: one "go" word of any value (START), then segments of two words:
+#   control   bits 15:14 what follows: 0 another segment, 1 STOP, 2 repeated START.   bits 13:0 number of bits - 1, 0 = no bits
+#   SDA bits  highest first, INVERTED: 1 = pull SDA low
+# A byte is a segment of 9 bits: 8 data bits and the ACK (send 0 to release SDA). The 9 sampled bits come back in RX0.
+# Example, START, address 50 for writing (A0), STOP:  --push 0:0,4008,5F80 --read 0     the answer 0140 has ACK = 0: a device is there
+target v31_eth60
+let TICK = 1us
+let LOW = 1
+let HIGH = 2
+pin SDA 0 opendrain
+pin SCL 1 opendrain
+
+program sm0 tick=TICK out=SDA set=SCL in=SDA out_shift=left in_shift=left
+again:
+    set pindirs 0           # SCL released (a repeated START enters here with SDA high)
+    wait 1 gpio SCL
+    mov osr ~null [3]
+    out pindirs 1 [4]       # START: SDA falls while SCL is high
+    set pindirs 1           # SCL low
+segment:
+    pull                    # control
+    out y 2
+    out x 14
+    jmp !x after            # no bits
+    pull                    # SDA bits
+bit:
+    out pindirs 1 [LOW]     # SDA changes while SCL is low
+    set pindirs 0
+    wait 1 gpio SCL [HIGH]  # the device may stretch the clock
+    in pins 1
+    set pindirs 1 [1]
+    jmp x-- bit
+    push
+after:
+    jmp !y segment
+    jmp y-- which           # y: 1 -> 0 is STOP, 2 -> 1 is a repeated START
+which:
+    jmp !y stop
+    mov osr null            # repeated START: release SDA first
+    out pindirs 1 [2]
+    jmp again
+stop:
+    mov osr ~null
+    out pindirs 1 [2]       # SDA low
+    set pindirs 0
+    wait 1 gpio SCL [3]
+    mov osr null
+    out pindirs 1 [4]       # STOP: SDA rises while SCL is high
+start:
+    pull                    # idle: wait for "go"
+.end

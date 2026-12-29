@@ -1,0 +1,15 @@
+# Serial Wire Debug host (ARM) in three instructions: SWCLK by side-set, direction and value of SWDIO from the queue, SWDIO back.
+# The host sends pairs {drive, value}, 8 clocks in a word, highest first, and reads the line of 16 clocks in a word.
+# Request, turnaround, ACK, data and parity are the host's work. 50 kHz as written, -D TICK=100ns gives 2.5 MHz.
+# Example, 16 clocks with the line driven high:  --push 0:FFFF,FFFF --read 0
+target v31_eth60
+let TICK = 5us              # a quarter of a clock period
+pin SWDIO 0 inout
+pin SWCLK 10 out
+
+program sm0 tick=TICK out=SWDIO in=SWDIO side=SWCLK autopull=16 autopush=16 out_shift=left in_shift=left
+start:
+    out pindirs 1 side 0
+    out pins 1 side 0
+    in pins 1 side 1 [1]
+.end

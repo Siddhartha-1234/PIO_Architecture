@@ -1,0 +1,33 @@
+# DHT22 / AM2302 humidity and temperature sensor: one open-drain wire, a bit is the length of a high pulse. The line needs a pull-up of 4.7 kOhm.
+# Written as a trial of the guide: this protocol was in none of our plans. The times are from memory, check them against the data sheet of your part.
+#
+# The host sends any word to TX0 (at most every 2 s). RX0 answers with 5 bytes: humidity high, low, temperature high, low (in 0.1), checksum.
+# FFFF = the sensor did not answer, or stopped in the middle. The host adds up the first four bytes and compares.
+# Run:  python runtime/run_image.py out/dht22.image.json --port COM18 --push 0:0 --read 0
+target v31_eth60
+pin DATA 0 opendrain
+
+program sm0 tick=1us set=DATA in=DATA in_shift=left autopush=8 timeout=200us
+start:
+    pull                        # the host asks for a reading
+    mov isr null
+    set pindirs 1               # wake the sensor: more than 1 ms low
+    set x 31
+hold:
+    jmp x-- hold [32us]
+    set pindirs 0 [10us]        # let go, the pull-up needs a moment
+    wait 0 pin DATA timed       # answer: 80 us low, 80 us high
+    wait 1 pin DATA timed
+    ldi x 39                    # 40 bits
+bit:
+    wait 0 pin DATA timed       # 50 us low before every bit
+    wait 1 pin DATA timed [20us]
+    nop [20us]
+    in pins 1                   # still high after 40 us = 1 (a 0 lasts 27 us, a 1 lasts 70 us)
+    jmp x-- bit
+    jmp start
+.error
+    mov isr ~null
+    push
+    jmp start
+.end

@@ -1,0 +1,142 @@
+# A CAN 2.0A node, 125 kbit/s, standard identifiers: SM0 sends (arbitration, stuffing, CRC, checks the ACK), SM1 receives and acknowledges.
+# TXD and RXD go to a 3.3 V CAN transceiver. Not done: error frames, error counters, extended identifiers.
+#
+# Send: TX0 takes the number of bits - 1, then the bits from SOF to the last data bit, highest first. The chip adds stuffing, CRC and the end.
+#   0000 in RX0 = sent and acknowledged. Error reports of SM0: 5 lost the arbitration, 7 wrong end of frame, 9 no ACK (then the host restarts SM0).
+# Receive: RX1 has the frame in words of 15 bits, then FFFE = good, FFFF = our own frame, FFFC = refused.
+target v31_eth60
+pin TXD 8 out shared
+pin RXD 15 in
+
+program sm0 tick_rate=12MHz set=TXD in=RXD jmp_pin=RXD out_shift=left autopull=16 line=RXD line_tx=TXD bit_rate=125kHz sample=75% stuff=can crc=15:0x4599:0 far check
+next:
+    pull
+    out x 16
+idle:
+    set y 31                # a free bus: 11 bits of 1
+look:
+    jmp pin high
+    jmp idle
+high:
+    nop [30]
+    jmp y-- look
+    irq 0                   # "we are sending", for SM1
+    crc start
+    line tx
+bit:
+    out line 1
+    jmp x-- bit
+    mov osr crc
+    out line 15
+    wait bit
+    set pins 1              # CRC delimiter
+    set y 7
+    wait bit [31]           # ACK slot, up to its sample point
+    mov x x [31]
+    mov x x [6]
+    jmp pin noack
+eof:
+    wait bit [31]
+    mov x x [31]
+    jmp pin one
+    report 7                # a 0 in the end of frame
+    jmp fail
+one:
+    jmp y-- eof
+    irq clear 0
+    mov isr null
+    push
+    jmp next
+noack:
+    report 9
+.error
+fail:
+    set pins 1
+    irq clear 0
+stop:
+    jmp stop
+start:
+    set pins 1              # the bus must be left alone from the first clock on
+    jmp next
+.end
+
+program sm1 tick_rate=12MHz set=TXD in=RXD jmp_pin=RXD in_shift=left autopush=15 line=RXD bit_rate=125kHz sample=75% stuff=can crc=15:0x4599:0 timeout=16us far resync fall_only
+sof:
+    wait 0 pin RXD
+    line rx
+    crc start
+    mov isr null
+    in line 14              # SOF, identifier, RTR, IDE
+    mov osr isr
+    out x 1
+    jmp !x std
+    report 8                # extended identifier
+    jmp bad
+std:
+    in line 1               # reserved bit
+    out x 1                 # RTR
+    in line 4               # length
+    mov osr isr
+    out y 3
+    jmp !x data
+    set y 0
+    jmp crc
+data:
+    out x 1
+    jmp !x byte
+    set y 8                 # 8 to 15 mean 8 bytes
+byte:
+    jmp !y crc
+    in line 8
+    jmp y-- byte
+crc:
+    in line 15
+    crc check
+    push timed
+    in status 1             # was it our own frame?
+    mov x isr
+    wait bit
+    line rx                 # CRC delimiter
+    jmp pin dlm
+    jmp form
+dlm:
+    jmp x-- own [13]
+    set pins 0 [31]         # our ACK: one bit
+    mov x x [31]
+    mov x x [31]
+    set pins 1
+own:
+    wait bit
+end:
+    set y 7                 # ACK delimiter and 7 bits end of frame
+eof:
+    line rx
+    wait bit
+    jmp pin one
+form:
+    report 7
+    jmp bad
+one:
+    jmp y-- eof
+    mov x isr
+    mov isr ~null
+    in x 1
+    push timed
+    jmp sof
+.error
+bad:
+    mov isr ~null
+    in null 2
+    push
+start:
+idle:
+    set y 9                 # a free bus: 10 bits of 1
+wait:
+    line rx
+    wait bit
+    jmp pin high
+    jmp idle
+high:
+    jmp y-- wait
+    jmp sof
+.end

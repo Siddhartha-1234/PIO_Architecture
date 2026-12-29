@@ -2,6 +2,12 @@ name: gds
 
 on:
   push:
+    # The layout depends only on these files. A push that changes the compiler, the tests or the documents does not start it (about 6 hours).
+    # Start it by hand ("Run workflow") on the commit that is submitted.
+    paths:
+      - 'src/**'
+      - 'macro/**'
+      - 'info.yaml'
   workflow_dispatch:
 
 jobs:

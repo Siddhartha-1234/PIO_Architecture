@@ -1,0 +1,32 @@
+# SPI controller, modes 1 and 3, full duplex, 16-bit words, highest bit first, 100 kHz.
+# Mode 1 as written. Mode 3: -D IDLE=1 -D ACTIVE=0 (the clock idles high).
+# The host sends the number of words less 1, then the words. The answers come back in RX0.
+# Run:  python runtime/run_image.py out/spi_controller_cpha1.image.json --port COM18 --push 0:1,A53C,0FF1 --read 0
+target v31_eth60
+let IDLE = 0
+let ACTIVE = 1
+let IDLE_CS = 2             # IDLE + 2: CS high. For the other mode also -D IDLE_CS=3
+pin SCK 8 out
+pin CS 9 out
+pin MOSI 10 out
+pin MISO 16 in
+
+program sm0 tick=1us out=MOSI set=SCK set_count=2 in=MISO out_shift=left in_shift=left
+start:
+    set pins IDLE_CS [9]    # bit 0 is SCK, bit 1 is CS
+    pull                    # number of words - 1
+    out y 16
+word:
+    pull
+    set x 15
+    set pins IDLE [4]       # CS low
+bit:
+    set pins ACTIVE
+    out pins 1 [3]          # data after the leading edge
+    set pins IDLE [2]
+    in pins 1               # sample after the trailing edge
+    jmp x-- bit
+    push                    # the 16 bits of MISO
+    jmp y-- word
+    set pins IDLE [4]       # hold CS, then wrap: CS high
+.end
