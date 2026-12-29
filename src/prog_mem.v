@@ -39,6 +39,29 @@ module prog_mem #(
 
     localparam XB = (XW > 32) ? 6 : (XW > 16) ? 5 : (XW > 8) ? 4 : 3;
 
+    // What the host drives, half a clock later (falling edge), only for the pins of the SRAMs. The SRAM reads its pins at the same
+    // rising edge as without these registers. Its pins must stay stable for up to 0.5 ns after that edge (hold), and these signals
+    // come straight from registers with an early clock. Delay gates against that also slowed down the program address, the
+    // slowest signal of the chip, because both share the wire to the SRAM. All five inputs must come from registers on clk.
+    reg [NUM_SM-1:0] we_l, h_sel_l;
+    reg [AW-1:0]     waddr_l, h_addr_l;
+    reg [31:0]       wdata_l;
+    always @(negedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            we_l     <= {NUM_SM{1'b0}};
+            h_sel_l  <= {NUM_SM{1'b0}};
+            waddr_l  <= {AW{1'b0}};
+            h_addr_l <= {AW{1'b0}};
+            wdata_l  <= 32'd0;
+        end else begin
+            we_l     <= we;
+            h_sel_l  <= h_sel;
+            waddr_l  <= waddr;
+            h_addr_l <= h_addr;
+            wdata_l  <= wdata;
+        end
+    end
+
     reg [NUM_SM-1:0] ok, h_was, loaded;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -69,20 +92,20 @@ module prog_mem #(
 `ifdef USE_MACRO
     // The two macros by name (src/config.json places them). This build has two state machines.
     RM_IHPSG13_1P_64x16_c2 u_ram0 (
-        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[0]), .A_REN (!we[0]), .A_ADDR (a_all[0 +: AW]), .A_DIN (wdata[15:0]), .A_DLY (1'b1),
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we_l[0]), .A_REN (!we_l[0]), .A_ADDR (a_all[0 +: AW]), .A_DIN (wdata_l[15:0]), .A_DLY (1'b1),
         .A_DOUT (ram_q[0 +: 16])
     );
     RM_IHPSG13_1P_64x16_c2 u_ram1 (
-        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[1]), .A_REN (!we[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata[15:0]), .A_DLY (1'b1),
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we_l[1]), .A_REN (!we_l[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata_l[15:0]), .A_DLY (1'b1),
         .A_DOUT (ram_q[16 +: 16])
     );
     // The upper halves (guards). Only for XW = 64: a build with fewer guarded words keeps them in flip-flops, without these two
     RM_IHPSG13_1P_64x16_c2 u_ram2 (
-        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[0]), .A_REN (!we[0]), .A_ADDR (a_all[0 +: AW]), .A_DIN (wdata[31:16]), .A_DLY (1'b1),
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we_l[0]), .A_REN (!we_l[0]), .A_ADDR (a_all[0 +: AW]), .A_DIN (wdata_l[31:16]), .A_DLY (1'b1),
         .A_DOUT (ext_q[0 +: 16])
     );
     RM_IHPSG13_1P_64x16_c2 u_ram3 (
-        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[1]), .A_REN (!we[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata[31:16]), .A_DLY (1'b1),
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we_l[1]), .A_REN (!we_l[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata_l[31:16]), .A_DLY (1'b1),
         .A_DOUT (ext_q[16 +: 16])
     );
 `endif
@@ -90,7 +113,7 @@ module prog_mem #(
     genvar s;
     generate
         for (s = 0; s < NUM_SM; s = s + 1) begin : g_mem
-            wire [AW-1:0] a = we[s] ? waddr : h_sel[s] ? h_addr : raddr[s*AW +: AW];
+            wire [AW-1:0] a = we_l[s] ? waddr_l : h_sel_l[s] ? h_addr_l : raddr[s*AW +: AW];
             assign a_all[s*AW +: AW] = a;
 `ifndef USE_MACRO
             reg [15:0] mem [0:(1<<AW)-1];
@@ -101,8 +124,8 @@ module prog_mem #(
                 q = 16'd0;
             end
             always @(posedge clk) begin
-                if (we[s]) mem[a] <= wdata[15:0];
-                else       q      <= mem[a];
+                if (we_l[s]) mem[a] <= wdata_l[15:0];
+                else         q      <= mem[a];
             end
             assign ram_q[s*16 +: 16] = q;
 `endif
@@ -143,8 +166,8 @@ module prog_mem #(
                     xq = 16'd0;
                 end
                 always @(posedge clk) begin
-                    if (we[s]) ext[a] <= wdata[31:16];
-                    else       xq     <= ext[a];
+                    if (we_l[s]) ext[a] <= wdata_l[31:16];
+                    else         xq     <= ext[a];
                 end
                 assign ext_q[s*16 +: 16] = xq;
 `endif
