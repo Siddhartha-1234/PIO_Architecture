@@ -17,19 +17,17 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 60,
+  "//": "Four SRAMs: with 60 the wires did not fit (633 overfull spots before detailed routing), with 68 only 5.",
+  "PL_TARGET_DENSITY_PCT": 68,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds: 16.667 ns = 60 MHz (6 clocks per 10 Mbit/s Ethernet bit, 40 per low-speed USB bit).",
   "CLOCK_PERIOD": 16.667,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "//": "Repair residual short paths after global routing with estimated wire delays.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.18,
-  "RUN_POST_GRT_RESIZER_TIMING": true,
-  "GRT_RESIZER_FIX_HOLD_FIRST": true,
-  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.08,
-  "GRT_RESIZER_SETUP_SLACK_MARGIN": 0.6,
+  "//": "0.3, and no second repair after global routing: that step routes everything again and lost the margin (hold -0.03 to -0.6 ns).",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.3,
+  "RUN_POST_GRT_RESIZER_TIMING": false,
 
   "//": "PL_RESIZER_ALLOW_SETUP_VIOS - Hold repair may use the setup reserve below. Without it the tool gave up on about 2,500 paths",
   "//": "and one layout ended with 7 hold violations.",
@@ -37,7 +35,8 @@
 
   "//": "GRT_ADJUSTMENT - Share of every routing layer that the global router keeps free (default 0.3). With 0.3 the estimate is",
   "//": "full of overflows on Metal3, the only horizontal layer.",
-  "GRT_ADJUSTMENT": 0.15,
+  "//": "With 0.15 and four SRAMs the root clock wire made a detour of twice its length, and hold time failed. 0.10: no detour.",
+  "GRT_ADJUSTMENT": 0.10,
 
   "//": "DESIGN_REPAIR_MAX_SLEW_PCT - Margin for slow signals (default 20). The repair steps run before routing and",
   "//": "estimate the wires much shorter than they are, so some nets broke the slew limit after routing.",
