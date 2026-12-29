@@ -38,7 +38,15 @@ def assemble(lines, far, side_on, limit):
     words, where = [], {}
     for pc, no, s in items:
         try:
+            guard = re.search(r"\s+guard=(\S+)$", s)
+            if guard:
+                row = integer(guard[1], no)
+                if not 1 <= row <= 7:
+                    raise V3Error("E_GUARD", "use guard=1 through guard=7", no)
+                s = s[:guard.start()].strip()
             got = one(s, labels, far, side_on, no)
+            if guard:
+                got[0] |= row << 28
         except ValueError as e:
             raise V3Error("E_ASM_01", f"{s}: {e}", no) from None
         for w in got:

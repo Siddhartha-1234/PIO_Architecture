@@ -1,3 +1,5 @@
+> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+
 # V3.2 simultaneous Ethernet transmit and receive
 
 The digital Ethernet block has eight 16-bit FIFO words in each direction. A 10 Mbit/s wire uses one 16-bit word per 1.6 µs, or 96 cycles at 60 MHz. A full FIFO holds only 12.8 µs. Management SPI uses 7.5 MHz with four data wires in the payload phase. Both directions share this link.

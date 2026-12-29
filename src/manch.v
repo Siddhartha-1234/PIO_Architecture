@@ -21,7 +21,17 @@
 
 `default_nettype none
 
-module manch (
+// Packet transmit reuses the normal TX0/TX1 clock and the shared CRC state.
+// 0D05 enable[15], complement[14], invert CRC[13], second pin[12:8],
+//       prefix words[7:5], trailer bits minus one[4:0].
+// 0D06 number of 16-bit words supplied by TX FIFO. 0D07..0A prefix, LSB first.
+// 1005 protected length (bits), including any implicit zero fill.
+module manch #(parameter PAIR_AVAILABLE = 1) (
+    input wire crc_enable,
+    input wire [15:0] crc_length,
+    input wire [31:0] crc_result,
+    output wire crc_feed, crc_bit, inv_used, inv_val,
+    output wire [4:0] inv_pin,
     input  wire        clk,
     input  wire        rst_n,
     input  wire        clear,
@@ -72,21 +82,39 @@ module manch (
     wire sbit  = ctl[7];
     wire midst = ctl[8];
 
-    assign cfg_hit = (cfg_addr[15:3] == 13'h01A0) && (cfg_addr[2:0] <= 3'd4);
+    reg [15:0] packet_cfg, source_words;
+    reg [63:0] prefix;
+    wire packet = packet_cfg[15];
+    wire [2:0] prefix_words = packet_cfg[7:5];
+    wire [3:0] addr = cfg_addr[3:0];
+    assign cfg_hit = cfg_addr[15:4] == 12'h0D0 && addr <= 10;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin packet_cfg <= 0; source_words <= 0; prefix <= 0; end
+        else if (clear) begin packet_cfg <= 0; source_words <= 0; prefix <= 0; end
+        else if (cfg_we && cfg_hit) case (addr)
+            5: packet_cfg <= cfg_data;
+            6: source_words <= cfg_data;
+            7: prefix[15:0] <= cfg_data;
+            8: prefix[31:16] <= cfg_data;
+            9: prefix[47:32] <= cfg_data;
+            10: prefix[63:48] <= cfg_data;
+            default: ;
+        endcase
+    end
     wire we = cfg_we && cfg_hit;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) ctl <= 14'd0;
         else if (clear) ctl <= 14'd0;
-        else if (we && cfg_addr[2:0] == 3'd0) ctl <= cfg_data[13:0];
+        else if (we && addr == 4'd0) ctl <= cfg_data[13:0];
     always @(posedge clk or negedge rst_n)
         if (!rst_n) half <= 16'd0;
-        else if (we && cfg_addr[2:0] == 3'd1) half <= cfg_data;
+        else if (we && addr == 4'd1) half <= cfg_data;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) fmt <= 16'd0;
-        else if (we && cfg_addr[2:0] == 3'd2) fmt <= cfg_data;
+        else if (we && addr == 4'd2) fmt <= cfg_data;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) pin <= 9'd0;
-        else if (we && cfg_addr[2:0] == 3'd3) pin <= cfg_data[8:0];
+        else if (we && addr == 4'd3) pin <= cfg_data[8:0];
 
     // ---- machine ----
     localparam IDLE = 3'd0, TX0 = 3'd1, TX1 = 3'd2, GAP = 3'd3,         // send: first half, second half, pause
@@ -110,11 +138,27 @@ module manch (
     reg         push;
 
     assign cfg_word = !cfg_hit ? 16'd0 :
+                      addr == 5 ? packet_cfg : addr == 6 ? source_words :
+                      addr == 7 ? prefix[15:0] : addr == 8 ? prefix[31:16] :
+                      addr == 9 ? prefix[47:32] : addr == 10 ? prefix[63:48] :
                       (cfg_addr[2:0] == 3'd0) ? {2'd0, ctl} : (cfg_addr[2:0] == 3'd1) ? half :
                       (cfg_addr[2:0] == 3'd2) ? fmt : (cfg_addr[2:0] == 3'd3) ? {7'd0, pin} :
                       {5'd0, reply, busy, flaw, bits};
-    assign bad    = en && ((half[15:3] == 13'd0) || (pin[8:5] > 4'd12));
-    assign bad_at = (half[15:3] == 13'd0) ? 16'h0D01 : 16'h0D03;
+`ifdef BOARD40
+    localparam [15:0] MIN_TX_HALF = 16'd2;
+`else
+    localparam [15:0] MIN_TX_HALF = 16'd3;
+`endif
+    wire slow = half < ((send && !turn) ? MIN_TX_HALF : 16'd8);
+    wire invalid_packet = !crc_enable || !send || turn || sbit || !lsb || ctl[5] || idle ||
+        fmt[3:0] != 15 || fmt[15:8] != 0 || prefix_words > 4 ||
+        (packet_cfg[14] && (!PAIR_AVAILABLE || inv_pin == pin[4:0] || inv_pin > 14));
+    wire invalid_count = source_words == 0 ||
+        source_words > ({4'd0,crc_length[15:4]} + {15'd0,|crc_length[3:0]});
+    assign bad = (en && (slow || pin[8:5] > 12 || (packet && (invalid_packet || invalid_count)))) ||
+                 (crc_enable && !(en && packet));
+    assign bad_at = slow && en ? 16'h0D01 : pin[8:5] > 12 ? 16'h0D03 :
+                    (packet && invalid_count) ? 16'h0D06 : 16'h0D05;
 
     wire        run  = en && live;
     wire        step = !freeze;
@@ -132,12 +176,58 @@ module manch (
     wire [7:0]  bits_n  = (st == IDLE) ? 8'd1 : bits + 8'd1;     // bits still shows the frame before
     wire        flast   = (fmt[15:8] != 8'd0) && (bits_n == fmt[15:8]);
 
-    // send
-    wire tx_go   = run && armed && step && (st == IDLE) && send && !q_empty && (!ctl[9] || kicked || kick) && (!reply || kicked || kick);
-    wire tx_next = run && step && (st == TX1) && tick && !first && wlast && !flast && !q_empty;
+    // One packet per arm. A FIFO underrun aborts the packet without an FCS.
+    reg sent, driving, trailer;
+    reg [6:0] pre_left;
+    reg [5:0] pre_idx;
+    reg [4:0] tail_idx;
+    reg [15:0] remaining, words_left;
+    wire in_prefix = pre_left != 0;
+    wire body = !in_prefix && !trailer;
+    wire need_word = body && wlast && remaining > 1 && words_left > 1;
+    wire underflow = need_word && q_empty;
+    assign inv_used = en && packet && packet_cfg[14];
+    assign inv_pin = packet_cfg[12:8];
+    assign inv_val = driving && !out;
+    wire tx_go   = run && armed && step && (st == IDLE) && send && (!packet || !sent) && !q_empty && (!ctl[9] || kicked || kick) && (!reply || kicked || kick);
+    wire tx_next = run && step && (st == TX1) && tick && !first && (packet ? need_word : wlast && !flast) && !q_empty;
     assign q_pop = (tx_go || tx_next) && !abort && !zero;
-    wire txb     = first || sh[idx];
-    wire tx_end  = (st == TX1) && tick && !first && (flast || (wlast && q_empty));
+    wire txb = !packet ? first || sh[idx] : in_prefix ? prefix[pre_idx] :
+               trailer ? (crc_result[~tail_idx] ^ packet_cfg[13]) :
+               (words_left != 0 && sh[n]);
+    wire tx_end = (st == TX1) && tick && !first &&
+                  (packet ? (underflow || (trailer && tail_idx == packet_cfg[4:0])) :
+                  (flast || (wlast && q_empty)));
+    assign crc_bit = txb;
+    assign crc_feed = packet && run && step && !abort && !zero && body && st == TX0 && tick;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            sent <= 0; driving <= 0; trailer <= 0; pre_left <= 0; pre_idx <= 0;
+            tail_idx <= 0; remaining <= 0; words_left <= 0;
+        end else if (!run || abort || zero) begin
+            sent <= 0; driving <= 0; trailer <= 0; pre_left <= 0; pre_idx <= 0;
+            tail_idx <= 0; remaining <= 0; words_left <= 0;
+        end else if (step) begin
+            driving <= st == TX0 || st == TX1;
+            if (tx_go && packet) begin
+                sent <= 1;
+                pre_left <= {prefix_words,4'd0};
+                pre_idx <= 0;
+                remaining <= crc_length;
+                words_left <= source_words;
+                tail_idx <= 0;
+                trailer <= 0;
+            end else if (packet && st == TX1 && tick) begin
+                if (in_prefix) begin pre_left <= pre_left - 1'b1; pre_idx <= pre_idx + 1'b1; end
+                else if (trailer) tail_idx <= tail_idx + 1'b1;
+                else begin
+                    if (wlast && words_left != 0) words_left <= words_left - 1'b1;
+                    remaining <= remaining - 1'b1;
+                    if (remaining == 1) trailer <= 1;
+                end
+            end
+        end
+    end
 
     // receive
     wire hear    = run && armed && (st == IDLE) && (!send || reply) && !tx_go && edg && (d != idle);
@@ -203,7 +293,7 @@ module manch (
                         if (!first) begin bits <= bits_n; n <= wlast ? 4'd0 : n + 4'd1; end
                         if (tx_end) begin
                             frame_end <= 1'b1;
-                            if (!flast && fmt[15:8] != 8'd0) begin err <= 1'b1; flaw <= 1'b1; end   // the queue ran dry
+                            if ((packet && underflow) || (!packet && !flast && fmt[15:8] != 8'd0)) begin err <= 1'b1; flaw <= 1'b1; end   // the queue ran dry
                             reply <= turn;
                             cont  <= turn && !midst;
                             st    <= turn ? IDLE : GAP;

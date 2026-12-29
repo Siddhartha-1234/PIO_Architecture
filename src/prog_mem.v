@@ -113,6 +113,21 @@ module prog_mem #(
             assign rdata[s*32 +: 16] = (h_was[s] || read_valid) ? ram_q[s*16 +: 16] : 16'd0;
 
             if (XW > 0) begin : g_x
+`ifdef FPGA_GUARD_RAM
+                // Basys 3 uses a second synchronous RAM for guard halves.
+                // Mask unwritten slots, including host reads, just like reset flops.
+                (* ram_style = "block" *) reg [15:0] ext [0:XW-1];
+                reg [15:0] xq;
+                reg x_in_range;
+                always @(posedge clk) begin
+                    if (we[s] && ({26'd0, a} < XW)) ext[a[XB-1:0]] <= wdata[31:16];
+                    if (!we[s]) begin
+                        xq <= ext[a[XB-1:0]];
+                        x_in_range <= {26'd0, a} < XW;
+                    end
+                end
+                assign rdata[s*32 + 16 +: 16] = (read_valid && x_in_range) ? xq : 16'd0;
+`else
                 reg [15:0] ext [0:XW-1];
                 reg [15:0] xq;
                 integer    j;
@@ -127,6 +142,7 @@ module prog_mem #(
                     end
                 end
                 assign rdata[s*32 + 16 +: 16] = xq;
+`endif
             end else begin : g_nox
                 assign rdata[s*32 + 16 +: 16] = 16'd0;
                 wire _unused = &{wdata[31:16], 1'b0};

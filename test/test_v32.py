@@ -4,7 +4,8 @@ from pathlib import Path
 import cocotb
 from test_v31 import Host31
 from v3host import Recorder, edges, COMMIT, VALUE
-from test_eth import decode, frame, words
+from packet_image import ethernet, HEADER
+import test_shared as shared
 from pio_asm import set_, wrap, pin_bases, SET_PC, SET_WRAP, SET_PINS, SET_CLKDIV
 from test_images import do, pack, compile_text, loader
 from test_v3_fabric import Peer
@@ -21,24 +22,21 @@ async def toggle(h, sm, base, integer, fraction):
 
 @cocotb.test()
 async def test_v32_concurrent_eth(dut):
-    """Two independent fractional PIO streams while fixed-rate Ethernet sends."""
+    """Two independent fractional PIO streams while shared Manchester sends."""
     h = Host31(dut)
     await h.fresh()
     assert (await h.xfer([10, 0]))[1] == 0x32
-    assert await h.cap(9) == 60000 and await h.cap(0x11) & 0x7ff == 0x7e5
+    assert await h.cap(9) == 60000 and await h.cap(0x11) & 0xfff == 0xee5
     await toggle(h, 0, 10, 2, 32768)
     await toggle(h, 1, 11, 3, 16384)
-    await h.cfg(0xE00, 1, 8 | 9 << 5 | 8 << 10)
-    await h.cfg(0, 1)
-    await h.start_fabric()
+    image,wire = ethernet(HEADER)
+    await shared.prepare(h,image,HEADER)
     await h.run(3)
     rec = Recorder(dut)
-    data = bytes(range(12))
-    assert await h.q_write(0, [len(data)] + words(data)) == 0xff
+    assert await h.ctl(2)==0
     await h.cycles(5000)
     rec.on = False
-    frames = decode(rec.pin(8), rec.pin(9))
-    assert len(frames) == 1 and frame(frames[0][1]) == (data + bytes(48), True)
+    shared.check_pair(rec,wire)
     for pin, span, total in [(10, 2, 5), (11, 4, 13)]:
         t = [e[0] for e in edges(rec.pin(pin))]
         assert len(t) > 1300, (pin, len(t))
@@ -106,7 +104,7 @@ async def test_v32_loader(dut):
     """Compile an image for real V3.2, load it over SPI and decode the generated SPI."""
     h = Host31(dut)
     await h.reset()
-    source = (Path(__file__).resolve().parent.parent/'examples'/'spi_a5_60.v3').read_text()
+    source = (Path(__file__).resolve().parent.parent/'examples'/'shared60_spi.v3').read_text()
     img = pack(compile_text(source), source, "spi")
     assert img["version"] == 0x32
     await do(h, loader.probe(img))
@@ -131,7 +129,7 @@ async def test_v32_loader(dut):
 async def test_v32_compiler_fraction(dut):
     h = Host31(dut)
     await h.reset()
-    source = (Path(__file__).resolve().parent.parent/'examples'/'v32_fraction.v3').read_text()
+    source = (Path(__file__).resolve().parent.parent/'examples'/'shared60_fraction.v3').read_text()
     img = pack(compile_text(source), source, 'fraction')
     assert [0x1000, 0x8000] in img['v3']
     await do(h, loader.bring_up(img))
@@ -200,3 +198,23 @@ async def test_v32_guard_on_bad_frame(dut):
     await h.cycles(8)
     assert uo_bit(dut, 2) == 1
     assert await h.get(0x100e) == 7
+
+
+@cocotb.test()
+async def test_compiled_far_guard(dut):
+    """Compile all 64 slots, read back both halves over SPI and release slot 63 with IRQ0."""
+    h = Host31(dut)
+    await h.reset()
+    source = (Path(__file__).resolve().parent.parent/'examples'/'shared60_guard.v3').read_text()
+    source = source.split('    set pins 1')[0] + '    nop\n'*62 + '    set pins 1 guard=1\n.end\n'
+    img = pack(compile_text(source), source, 'guard63')
+    assert len(img["programs"]["0"]) == 64
+    assert img["programs"]["0"][63] == 0x1000E001
+    await do(h, loader.bring_up(img))
+    await h.cycles(150)
+    assert not int(dut.uo_out.value) & 4
+    await h.xfer([0x13, 1])
+    rec = Recorder(dut)
+    await h.cycles(170)
+    rec.on = False
+    assert 1 in rec.pin(10)

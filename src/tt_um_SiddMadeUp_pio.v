@@ -98,7 +98,7 @@ module tt_um_SiddMadeUp_pio (
     // ------------------------------------------------------------------
     // What this chip contains. The host reads it in the capability words 04 and 0D to 14, so tools never have to guess.
     // V31_FULL (simulations): every block of docs/v31_architecture.md in its full size. That does not fit on 8x4 tiles.
-    // V31_ETH: the Ethernet profile, for 60 MHz.   Neither: the profile that is made.
+    // Default ASIC target is 60 MHz. BOARD40 selects a separate FPGA clock profile.
     // ------------------------------------------------------------------
 `ifdef V31_FULL
     localparam [15:0] CLK_KHZ = 16'd48000;
@@ -109,17 +109,21 @@ module tt_um_SiddMadeUp_pio (
     localparam P_CNT = 1;
     localparam C_CH = 4, C_NUM = 4;                         // compare channels, how many compare numbers
     localparam F_BYTES = 32;                                // buffer of the validated route
-    localparam P_PRX = 1, P_PTX = 1, P_MANCH = 1, P_LINE = 1, P_ETH = 0;
+    localparam P_PRX = 1, P_PTX = 1, P_MANCH = 1, P_LINE = 1;
+`else
+`ifdef BOARD40
+    localparam [15:0] CLK_KHZ = 16'd40000;
 `else
     localparam [15:0] CLK_KHZ = 16'd60000;
+`endif
     localparam NT = 2, NS = 2, ND = 1;
-    localparam XW = 8;
+    localparam XW = 64;
     localparam P_GUARD = 1, G_ROWS = 8, G_EVS = 8, G_LIMS = 4;
     localparam P_SEQ = 0, S_STATES = 8;
     localparam P_CNT = 1;
     localparam C_CH = 2, C_NUM = 1;
     localparam F_BYTES = 0;
-    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 1, P_LINE = 1, P_ETH = 1;
+    localparam P_PRX = 0, P_PTX = 0, P_MANCH = 1, P_LINE = 1;
 `endif
     wire                 x_we, x_rd, x_ctl, x_ack, x_clean, x_denied, x_badframe, x_attn;
     wire [15:0]          x_addr, x_data, x_word;
@@ -423,7 +427,7 @@ module tt_um_SiddMadeUp_pio (
     v3_core #(
         .CLK_KHZ (CLK_KHZ), .NT (NT), .NS (NS), .ND (ND), .XW (XW), .P_GUARD (P_GUARD), .P_SEQ (P_SEQ), .P_CNT (P_CNT),
         .G_ROWS (G_ROWS), .G_EVS (G_EVS), .G_LIMS (G_LIMS), .S_STATES (S_STATES), .C_CH (C_CH), .C_NUM (C_NUM), .F_BYTES (F_BYTES),
-        .P_PRX (P_PRX), .P_PTX (P_PTX), .P_MANCH (P_MANCH), .P_LINE (P_LINE), .P_ETH (P_ETH)
+        .P_PRX (P_PRX), .P_PTX (P_PTX), .P_MANCH (P_MANCH), .P_LINE (P_LINE)
     ) u_v3 (
         .clk (clk), .rst_n (rst_i_n),
         .clean (x_clean), .x_we (x_we), .x_rd (x_rd), .x_addr (x_addr), .x_data (x_data), .x_word (x_word),

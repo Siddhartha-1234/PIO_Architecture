@@ -20,10 +20,10 @@ change.
 - Version 3.1: program words with a guard (wait for a combination of events, with a time limit), two event counters, compare with numbers,
   replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. The sources have more blocks that do not fit on this chip.
   See `docs/v31.md`.
-- V3.2 runs at 60 MHz and retains the dedicated digital 10BASE-T unit. Each PIO engine can add a fraction to its integer divider.
-  A separate serial monitor detects a masked 16-bit sync word and checks a programmable CRC up to 32 bits.
-  Manchester TX/RX and the line streamer are enabled. See `docs/v32.md` and target `v32_eth60`.
-  For counts originally calculated at 48 MHz, recalculate all delay instructions, timeouts and bit periods.
+- The shared 60 MHz experiment adds fractional PIO timing and a single programmable CRC monitor. Each of the
+  64 addresses in each machine now has a 16-bit guard extension. The Manchester transmitter can send a
+  programmable prefix, FIFO data, optional zero fill and a 1–32 bit CRC. Ethernet is one digital transmit
+  example. This design has no dedicated Ethernet receiver or link maintenance. See `docs/shared.md`.
 - Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
   - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written. A subsequent partial reload leaves unwritten slots executing JMP 0. Raw SPI readback can still show the retained lower words.
   - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs
@@ -79,10 +79,10 @@ in long-jump mode).
 
 The instruction encoder `test/pio_asm.py` lists every instruction.
 
-Example: UART transmit on `uo[0]` at 115,385 baud (48 MHz clock):
+Example: UART transmit on `uo[0]` at 115,385 baud (60 MHz clock):
 
 1. Load `E001 80A0 E027 E700 6001 0644 E701` at addresses 0-6 (`01 00 E0 01`, `01 01 80 A0`, ...).
-2. `02 00 00 00 34` (divider 52), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
+2. `02 00 00 00 41` (divider 65), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
 3. `03 01` (run SM0), then `04 00 00 41`. The chip sends "A".
 
 Example without a program: SPI at 1 MHz, mode 0, MOSI `uo[0]`, SCK `uo[1]`, CS `uo[2]`, MISO `ui[3]` (`examples/spi_a5.v3`):
@@ -95,4 +95,4 @@ Example without a program: SPI at 1 MHz, mode 0, MOSI `uo[0]`, SCK `uo[1]`, CS `
 
 ## External hardware
 
-An SPI host (RP2350 or any microcontroller). Keep SCK at or below clk/8 (6 MHz).
+An SPI host (RP2350 or any microcontroller). Keep SCK at or below clk/8 (7.5 MHz).

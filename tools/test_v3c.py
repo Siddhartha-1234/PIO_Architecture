@@ -104,3 +104,18 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+if __name__ == "__main__":
+    sample = os.path.join(EX, "shared60_guard.v3")
+    img = build(sample)
+    assert pack.hexfile(img["programs"]["0"]).splitlines()[1] == "1000E001"
+    with open(sample) as f:
+        guarded = f.read()
+    for wrong in ("guard=0", "guard=2", "guard=8"):
+        try:
+            compile_text(guarded.replace("guard=1", wrong))
+        except V3Error as e:
+            assert "E_GUARD" in str(e), e
+        else:
+            raise AssertionError(wrong)
+    print("shared guard checks passed")

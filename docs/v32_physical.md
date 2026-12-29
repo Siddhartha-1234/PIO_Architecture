@@ -1,3 +1,5 @@
+> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+
 # V3.2 GDS and timing at 60 MHz
 
 ## Choose the settings for the build environment

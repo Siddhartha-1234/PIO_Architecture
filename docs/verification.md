@@ -1,3 +1,5 @@
+> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+
 # Verification
 
 SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.

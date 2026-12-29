@@ -57,7 +57,7 @@ TOPLEVEL = tb
 
 # List test modules to run, separated by commas and without the .py suffix:
 # The first four are the tests of version 2.1, unchanged except for the version number.
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd,test_sram,test_v32
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_shared,test_can_node,test_jtag,test_ps2,test_swd,test_sram,test_v32
 export V3_ROOT ?= $(PWD)/..
 
 # include cocotb's make rules to take care of the simulator setup

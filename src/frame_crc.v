@@ -11,6 +11,11 @@ module frame_crc (
     output reg [15:0] cfg_word,
     input wire armed, abort, pause, zero,
     input wire [12:0] view, view_old,
+    // Source 3 takes the protected bits from the same Manchester encoder.
+    input wire tx_feed, tx_bit,
+    output wire tx_enable,
+    output wire [15:0] tx_length,
+    output wire [31:0] tx_result,
     input wire [1:0] feed, serial_bit, start,
     output reg [31:0] sm_frac,
     output reg sync_event, done_event, error_event
@@ -27,7 +32,11 @@ module frame_crc (
     wire [3:0] pin_d = ctrl[8:5], pin_c = ctrl[12:9];
     wire external = ctrl[3:2] == 2'd2;
     wire sm = ctrl[2];
-    wire invalid = (length == 0) || (ctrl[3:2] == 3) || (ctrl[15:13] != 0) ||
+    wire serial_tx = ctrl[3:2] == 3;
+    assign tx_enable = ctrl[0] && serial_tx;
+    assign tx_result = crc;
+    assign tx_length = length;
+    wire invalid = (length == 0) || (serial_tx && ctrl[1]) || (ctrl[15:13] != 0) ||
                    (external && ((pin_d > 12) || (pin_c > 12) || (pin_d == pin_c)));
     assign bad = ctrl[0] && invalid;
     assign bad_at = (length == 0) ? 16'h1005 : 16'h1002;
@@ -51,11 +60,11 @@ module frame_crc (
             tap_bit <= serial_bit[sm];
         end
     end
-    wire sample = external ? sample_pin : tap_valid;
-    wire bit_in = external ? pins[pin_d] : tap_bit;
+    wire sample = serial_tx ? tx_feed : external ? sample_pin : tap_valid;
+    wire bit_in = serial_tx ? tx_bit : external ? pins[pin_d] : tap_bit;
     wire [15:0] shifted = {history, bit_in};
     wire [31:0] updated = {crc[30:0],1'b0} ^ ((crc[31] ^ bit_in) ? poly : 32'd0);
-    wire restart = !external && tap_start;
+    wire restart = !serial_tx && !external && tap_start;
 
     always @(*) begin
         case (index)
@@ -128,8 +137,8 @@ module frame_crc (
                     count <= count + 1'b1;
                     if (count == length - 1'b1) begin
                         done <= 1; done_event <= 1;
-                        wrong <= updated != residue;
-                        error_event <= updated != residue;
+                        wrong <= !serial_tx && updated != residue;
+                        error_event <= !serial_tx && updated != residue;
                     end
                 end
             end

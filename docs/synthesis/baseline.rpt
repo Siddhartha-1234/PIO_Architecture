@@ -1,0 +1,72 @@
+211. Printing statistics.
+
+=== tt_um_SiddMadeUp_pio ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        |
+    33774        - wires
+    33809        - wire bits
+     5042        - public wires
+     5077        - public wire bits
+        8        - ports
+       43        - port bits
+    33760 5.41E+05 cells
+        2        -   RM_IHPSG13_1P_64x16_c2
+      511 6.49E+03   sg13cmos5l_a21o_1
+        2    29.03   sg13cmos5l_a21o_2
+     2673 2.42E+04   sg13cmos5l_a21oi_1
+       33  479.002   sg13cmos5l_a21oi_2
+      899  1.3E+04   sg13cmos5l_a221oi_1
+     1695 1.84E+04   sg13cmos5l_a22oi_1
+      865  7847.28   sg13cmos5l_and2_1
+        3   32.659   sg13cmos5l_and2_2
+      168 2.13E+03   sg13cmos5l_and3_1
+        1   12.701   sg13cmos5l_and3_2
+       97 1.41E+03   sg13cmos5l_and4_1
+        2   32.659   sg13cmos5l_and4_2
+     1867 1.35E+04   sg13cmos5l_buf_1
+        2    90.72   sg13cmos5l_buf_16
+       51  462.672   sg13cmos5l_buf_2
+       18  261.274   sg13cmos5l_buf_4
+       12  283.046   sg13cmos5l_buf_8
+     4864 2.38E+05   sg13cmos5l_dfrbpq_1
+     1161 6.32E+03   sg13cmos5l_inv_1
+        1   34.474   sg13cmos5l_inv_16
+        4    29.03   sg13cmos5l_inv_2
+        4   43.546   sg13cmos5l_inv_4
+        2   36.288   sg13cmos5l_inv_8
+      231 6.29E+03   sg13cmos5l_lgcp_1
+     1192 2.16E+04   sg13cmos5l_mux2_1
+        1   19.958   sg13cmos5l_mux2_2
+      764 2.91E+04   sg13cmos5l_mux4_1
+     3378 2.45E+04   sg13cmos5l_nand2_1
+       14   152.41   sg13cmos5l_nand2_2
+      770  6985.44   sg13cmos5l_nand2b_1
+        2    29.03   sg13cmos5l_nand2b_2
+     1012 9.18E+03   sg13cmos5l_nand3_1
+      152 1.93E+03   sg13cmos5l_nand3b_1
+      531 5.78E+03   sg13cmos5l_nand4_1
+     3326 2.41E+04   sg13cmos5l_nor2_1
+       29  315.706   sg13cmos5l_nor2_2
+      642 5.82E+03   sg13cmos5l_nor2b_1
+        2   25.402   sg13cmos5l_nor2b_2
+      979 8.88E+03   sg13cmos5l_nor3_1
+       11  179.626   sg13cmos5l_nor3_2
+      493 5.37E+03   sg13cmos5l_nor4_1
+       13  283.046   sg13cmos5l_nor4_2
+     3006 2.73E+04   sg13cmos5l_o21ai_1
+      422 3.83E+03   sg13cmos5l_or2_1
+        1   10.886   sg13cmos5l_or2_2
+       87  1104.97   sg13cmos5l_or3_1
+       87 1.26E+03   sg13cmos5l_or4_1
+        2   32.659   sg13cmos5l_or4_2
+      129   936.23   sg13cmos5l_tiehi
+        1    7.258   sg13cmos5l_tielo
+      843 1.22E+04   sg13cmos5l_xnor2_1
+      703 1.02E+04   sg13cmos5l_xor2_1
+
+   Area for cell type \RM_IHPSG13_1P_64x16_c2 is unknown!
+
+   Chip area for module '\tt_um_SiddMadeUp_pio': 541073.471400
+     of which used for sequential elements: 238281.523200 (44.04%)

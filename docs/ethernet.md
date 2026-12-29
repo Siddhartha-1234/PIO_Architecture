@@ -1,3 +1,5 @@
+> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+
 # 10BASE-T (block `eth10`, page 0E, 60 MHz version only)
 
 Simulated in RTL and on the layout netlist. **Nothing here has been connected to a real cable, transformer, network card or switch, and there is no FPGA result.** Layout results are in `flow_runs.md`.

@@ -16,7 +16,7 @@ SEC = {"s": Fraction(1), "ms": Fraction(1, 1000), "us": Fraction(1, 10**6), "ns"
 KNOWN = {
     "target": 1, "clock": 1, "pin": 3, "timer": 2, "shift": 2, "route": 3, "filter": 2, "edge": 3, "lut": 1, "match": 1,
     "deadline": 0, "attention": 0, "reverse": 1, "spi_controller": 0, "uart_tx": 0, "uart_rx": 0,
-    "loss": 1,
+    "loss": 1, "guard": 1,
 }
 
 

@@ -40,4 +40,5 @@ def listing(img):
 
 
 def hexfile(words):
-    return "".join(f"{w:04X}\n" for w in words)
+    digits = 8 if any(w > 0xffff for w in words) else 4
+    return "".join(f"{w:0{digits}X}\n" for w in words)

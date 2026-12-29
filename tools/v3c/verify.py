@@ -55,6 +55,12 @@ def problems(img):
             p.append(f"sm{sm}: wrap, start or error address outside the program")
         far, constant = st[5] & 1, False
         for pc, w in enumerate(words):
+            extension, w = w >> 16, w & 0xffff
+            if extension:
+                row = extension >> 12
+                if (constant or img["target"] != "shared60" or not 1 <= row <= 7 or
+                        extension & 0xfff or not dict(img["v3"]).get(0x620 + row)):
+                    p.append(f"sm{sm}: invalid guard at {pc}")
             if constant:
                 constant = False
                 continue

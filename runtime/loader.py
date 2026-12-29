@@ -100,6 +100,11 @@ def probe(img):
             newer = name in ("abi", "map_revision") and got > v and (name != "abi" or got >> 8 == v >> 8)
             if got != v and not newer:
                 raise LoadError("probe", f"{name} is {got:04X}, the image needs {v:04X}. Nothing was written")
+    if img.get("target") == "shared60":
+        flags = yield from capability(0x11)
+        wide = yield from capability(0x14)
+        if flags != 0x0EE5 or wide != 64:
+            raise LoadError("probe", f"Expected shared TX and 64 wide words, got {flags:04X} and {wide}. Nothing was written")
     return a[1]
 
 
@@ -116,12 +121,18 @@ def load(img):
         yield from control("clear", "load")
     for sm, words in img["programs"].items():
         bank = 0x80 if sm == "1" else 0x40
-        for at in range(0, len(words), BURST):
-            part = words[at:at + BURST]
-            for attempt in (1, 2):                           # writing a stopped memory again does no harm
-                yield [C["fast_load"], bank | at] + [b for w in part for b in hi_lo(w)]
-                a = yield [C["read_program"], bank | at] + [0] * (2 * len(part))
-                got = [a[i] << 8 | a[i + 1] for i in range(2, 2 * len(part) + 2, 2)]
+        wide = any(word > 0xffff for word in words)
+        if wide and img.get("target") != "shared60":
+            raise LoadError("load", "guarded programs require the shared60 target")
+        width = 4 if wide else 2
+        burst = 62 // width                                  # leave two bytes for opcode and address
+        wr, rd = (C["load_wide"], C["read_wide"]) if wide else (C["fast_load"], C["read_program"])
+        for at in range(0, len(words), burst):
+            part = words[at:at + burst]
+            for attempt in (1, 2):
+                yield [wr, bank | at] + [b for w in part for b in w.to_bytes(width, "big")]
+                a = yield [rd, bank | at] + [0] * (width * len(part))
+                got = [int.from_bytes(a[i:i+width], "big") for i in range(2, 2 + width * len(part), width)]
                 if got == part:
                     break
             else:

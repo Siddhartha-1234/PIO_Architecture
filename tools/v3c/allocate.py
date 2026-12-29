@@ -9,7 +9,7 @@ from .errors import V3Error
 from .ir import ABI, Image, target
 from .parser import clocks, frequency, integer, parse, quantity
 
-ORDER = ("clock", "pin", "edge", "timer", "shift", "route", "lut", "match", "deadline", "filter", "attention", "reverse", "loss", "program")
+ORDER = ("clock", "pin", "edge", "timer", "shift", "route", "lut", "match", "deadline", "filter", "attention", "reverse", "loss", "guard", "program")
 
 
 def compile_text(text):
@@ -301,6 +301,20 @@ class Builder:
         self.choice(args[0], {"detected": 1}, "loss", line)
         self.loss = True
 
+    def do_guard(self, s, args, o, line):
+        """One level per row. Row n uses event selector n-1."""
+        self.options(o, ("event", "level"), line)
+        row = integer(args[0], line)
+        event, level = self.number(o, "event", -1, line), self.number(o, "level", 1, line)
+        if self.t["name"] != "shared60" or not 1 <= row <= 7:
+            raise V3Error("E_GUARD", "use shared60 and a guard row from 1 through 7", line)
+        if 0x620 + row in self.im.regs or not 0 <= event < 64 or level not in (0, 1):
+            raise V3Error("E_GUARD", "declare each row once with event=0..63 and level=0 or 1", line)
+        self.used = True
+        self.im.put(f"guard_select_{row-1}", event, line)
+        self.im.put(f"guard_value_{row}", level << (row-1), line)
+        self.im.put(f"guard_mask_{row}", 1 << (row-1), line)
+
     def do_program(self, s, args, o, line):
         who, sm, im = args[0].upper(), int(args[0][2]), self.im
         self.options(o, ("clkdiv", "baud", "ticks", "in", "out", "set", "side", "jmp_pin", "out_count", "set_count", "autopull", "autopush",
@@ -314,6 +328,10 @@ class Builder:
             self.claim(self.queue, f"RX{sm} in", who, "E_ROUTE_04", line)
         far = "far" in args
         words, where, marks = assemble(s["code"], far, "side" in o, self.t["words"])
+        for pc, word in enumerate(words):
+            row = word >> 28
+            if row and 0x620 + row not in im.regs:
+                raise V3Error("E_GUARD", f"undeclared guard row {row}", where[pc])
         im.programs[sm], im.labels[sm] = words, marks["labels"]
         im.source.update({(sm, pc): no for pc, no in where.items()})
         num = {k: self.pin(o[k], line) if k in o else 0 for k in ("in", "out", "set", "side", "jmp_pin")}

@@ -15,3 +15,13 @@ harden.log
 tt
 __pycache__/
 *.pyc
+
+fpga/out/
+fpga/sim/sim_build/
+fpga/sim/results.xml
+*.jou
+*.log
+.Xil/
+captures/
+
+.venv/
