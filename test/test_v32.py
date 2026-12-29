@@ -162,6 +162,35 @@ async def test_v32_partial_sram(dut):
 
 
 @cocotb.test()
+async def test_v32_old_guards(dut):
+    """Guards of a program from before the reset, and guards under a narrow write, are gone: in the readback and in execution."""
+    from test import uo_bit
+    from test_v31 import g
+    h = Host31(dut)
+    await h.reset()
+    old = g(set_('pins', 0), guard=1)                             # row 1 of the guard table never passes here
+    for base in (0x40, 0x80):
+        await h.load_wide(base, [old] * 64)
+        assert await h.read_wide(base, 64) == [old] * 64
+        await h.load_fast(base + 20, [set_('pins', 0)])           # a narrow write clears its guard, the neighbours keep theirs
+        assert await h.read_wide(base + 19, 3) == [old, set_('pins', 0), old]
+    await h.reset()
+    slots = (0, 7, 8, 31, 62, 63)
+    for sm, base in enumerate((0x40, 0x80)):
+        for slot in slots:
+            await h.load_fast(base + slot, [set_('pins', 1)])
+        words = await h.read_wide(base, 64)
+        assert [w >> 16 for w in words] == [0] * 64, "a guard survived the reset"
+        assert all(words[s] == set_('pins', 1) for s in slots)
+        await h.setting(sm, SET_PINS, pin_bases(set_base=10 + sm))
+        await h.setting(sm, SET_WRAP, wrap(63, 62))
+        await h.setting(sm, SET_PC, 62)
+    await h.run(3)
+    await h.cycles(30)
+    assert uo_bit(dut, 2) == 1 and uo_bit(dut, 3) == 1, "an old guard blocks the new program"
+
+
+@cocotb.test()
 async def test_v32_internal_crc_tap(dut):
     """Monitor a real line-stream transfer without taking another queue or pin."""
     from pio_asm import SET_LINE, SET_BITLEN, SET_SAMPLE, line

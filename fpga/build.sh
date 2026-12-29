@@ -15,7 +15,7 @@ case "$mhz" in
 esac
 p="out/shared${mhz}"
 cp "$src/basys3_pio.xdc" "$p.xdc"
-yosys -DFPGA_GUARD_RAM $defs -ql "$p.synth.log" -p "synth_xilinx -flatten -abc9 -arch xc7 -top basys3_pio_top; write_json $p.json" ../src/*.v "$src"/{fpga_la,basys3_pio_top}.v
+yosys $defs -ql "$p.synth.log" -p "synth_xilinx -flatten -abc9 -arch xc7 -top basys3_pio_top; write_json $p.json" ../src/*.v "$src"/{fpga_la,basys3_pio_top}.v
 nextpnr-xilinx --device "$part" --freq "$mhz" --placer heap --placer-heap-timingweight 40 --router router2 --seed "${SEED:-1}" --json "$p.json" -o xdc="$p.xdc" -o fasm="$p.raw.fasm" --report "$p.report.json" > "$p.route.log" 2>&1 || { tail -20 "$p.route.log"; exit 1; }
 
 # Apply package pin PULLUP/PULLDOWN attributes missing from OpenXC7 FASM

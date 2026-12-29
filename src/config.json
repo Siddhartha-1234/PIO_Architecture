@@ -99,7 +99,9 @@
     "RM_IHPSG13_1P_64x16_c2": {
       "instances": {
         "u_mem.u_ram0": {"location": [620.16, 3.78], "orientation": "MX"},
-        "u_mem.u_ram1": {"location": [866.88, 3.78], "orientation": "MX"}
+        "u_mem.u_ram1": {"location": [866.88, 3.78], "orientation": "MX"},
+        "u_mem.u_ram2": {"location": [373.44, 3.78], "orientation": "MX"},
+        "u_mem.u_ram3": {"location": [1113.6, 3.78], "orientation": "MX"}
       },
       "gds": ["dir::../macro/RM_IHPSG13_1P_64x16_c2/RM_IHPSG13_1P_64x16_c2.gds"],
       "lef": ["dir::../macro/RM_IHPSG13_1P_64x16_c2/RM_IHPSG13_1P_64x16_c2.lef"],
@@ -116,7 +118,11 @@
     "u_mem.u_ram0 VPWR VGND VDD! VSS!",
     "u_mem.u_ram0 VPWR VGND VDDARRAY! VSS!",
     "u_mem.u_ram1 VPWR VGND VDD! VSS!",
-    "u_mem.u_ram1 VPWR VGND VDDARRAY! VSS!"
+    "u_mem.u_ram1 VPWR VGND VDDARRAY! VSS!",
+    "u_mem.u_ram2 VPWR VGND VDD! VSS!",
+    "u_mem.u_ram2 VPWR VGND VDDARRAY! VSS!",
+    "u_mem.u_ram3 VPWR VGND VDD! VSS!",
+    "u_mem.u_ram3 VPWR VGND VDDARRAY! VSS!"
   ],
   "PDN_CFG": "dir::pdn_cfg.tcl",
   "PDN_HORIZONTAL_HALO": 0,

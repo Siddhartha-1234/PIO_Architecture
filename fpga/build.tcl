@@ -6,7 +6,7 @@ set name [expr {[llength $argv] ? [lindex $argv 0] : "perf"}]
 set out $dir/out/$name
 file mkdir $out
 set_param general.maxThreads 6
-read_verilog -define FPGA_GUARD_RAM [glob $dir/../src/*.v]
+read_verilog [glob $dir/../src/*.v]
 read_verilog $dir/basys3_pio_top.v
 read_verilog $dir/fpga_la.v
 read_xdc     $dir/basys3_pio.xdc

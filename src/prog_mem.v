@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: © 2026 Siddhartha
 // SPDX-License-Identifier: Apache-2.0
 //
-// prog_mem, SRAM trial: the lower 16 bits of every program word are in one IHP SRAM (64 x 16, single port) per state
-// machine. The upper half (the guards of the first XW words) stays in flip-flops, read in the same clock as the RAM.
+// prog_mem: the lower 16 bits of every program word are in one IHP SRAM (64 x 16, single port) per state machine. The upper
+// half (the guard) is in a second SRAM beside it if every word has one (XW = 64). With fewer guarded words it stays in
+// flip-flops, read in the same clock as the RAM.
 //
 // Reads are synchronous: raddr is the address for the NEXT clock (the state machine's next PC), and rdata belongs to the
 // raddr of the last clock. A host write or read uses the port for one clock; fetched = 0 in the clock after it.
@@ -15,7 +16,7 @@
 module prog_mem #(
     parameter NUM_SM = 2,
     parameter AW     = 6,                   // 2^AW words per state machine (the macro is 64 x 16: AW = 6)
-    parameter XW     = 64                   // so many of them, from address 0, have an upper half. The others read 0 there
+    parameter XW     = 64                   // so many of them, from address 0, have an upper half. The others read 0 there. USE_MACRO: 64
 ) (
     input  wire                 clk,
     input  wire                 rst_n,
@@ -59,9 +60,10 @@ module prog_mem #(
     end
 
     wire [NUM_SM*AW-1:0] a_all;               // the address of each memory in this clock
-    wire [NUM_SM*16-1:0] ram_q;
+    wire [NUM_SM*16-1:0] ram_q;               // lower halves
+    wire [NUM_SM*16-1:0] ext_q;               // upper halves, if every word has one (XW = 64)
 `ifndef USE_MACRO
-    wire _unused_a = &{a_all, 1'b0};          // only the macros use it
+    wire _unused_a = &{a_all, ext_q, 1'b0};   // only the macros use a_all
 `endif
 
 `ifdef USE_MACRO
@@ -73,6 +75,15 @@ module prog_mem #(
     RM_IHPSG13_1P_64x16_c2 u_ram1 (
         .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[1]), .A_REN (!we[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata[15:0]), .A_DLY (1'b1),
         .A_DOUT (ram_q[16 +: 16])
+    );
+    // The upper halves (guards). Only for XW = 64: a build with fewer guarded words keeps them in flip-flops, without these two
+    RM_IHPSG13_1P_64x16_c2 u_ram2 (
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[0]), .A_REN (!we[0]), .A_ADDR (a_all[0 +: AW]), .A_DIN (wdata[31:16]), .A_DLY (1'b1),
+        .A_DOUT (ext_q[0 +: 16])
+    );
+    RM_IHPSG13_1P_64x16_c2 u_ram3 (
+        .A_CLK (clk), .A_MEN (1'b1), .A_WEN (we[1]), .A_REN (!we[1]), .A_ADDR (a_all[AW +: AW]), .A_DIN (wdata[31:16]), .A_DLY (1'b1),
+        .A_DOUT (ext_q[16 +: 16])
     );
 `endif
 
@@ -112,22 +123,29 @@ module prog_mem #(
             // h_was implies !fetched, so only the host sees an invalid raw word.
             assign rdata[s*32 +: 16] = (h_was[s] || read_valid) ? ram_q[s*16 +: 16] : 16'd0;
 
-            if (XW > 0) begin : g_x
-`ifdef FPGA_GUARD_RAM
-                // Basys 3 uses a second synchronous RAM for guard halves.
-                // Mask unwritten slots, including host reads, just like reset flops.
-                (* ram_style = "block" *) reg [15:0] ext [0:XW-1];
+            if (XW == (1 << AW)) begin : g_xram
+                // Every word has an upper half: a second RAM with the same address, written in the same clock. A narrow write
+                // brings zeros in wdata[31:16], so it clears the guard. The upper half of a word that was not written since the
+                // reset reads as 0, also for the host.
+`ifndef USE_MACRO
+                reg [15:0] ext [0:(1<<AW)-1];
                 reg [15:0] xq;
-                reg x_in_range;
-                always @(posedge clk) begin
-                    if (we[s] && ({26'd0, a} < XW)) ext[a[XB-1:0]] <= wdata[31:16];
-                    if (!we[s]) begin
-                        xq <= ext[a[XB-1:0]];
-                        x_in_range <= {26'd0, a} < XW;
-                    end
+                integer    j;
+                initial begin
+                    for (j = 0; j < (1 << AW); j = j + 1) ext[j] = 16'd0;
+                    xq = 16'd0;
                 end
-                assign rdata[s*32 + 16 +: 16] = (read_valid && x_in_range) ? xq : 16'd0;
-`else
+                always @(posedge clk) begin
+                    if (we[s]) ext[a] <= wdata[31:16];
+                    else       xq     <= ext[a];
+                end
+                assign ext_q[s*16 +: 16] = xq;
+`endif
+                assign rdata[s*32 + 16 +: 16] = read_valid ? ext_q[s*16 +: 16] : 16'd0;
+            end else if (XW > 0) begin : g_x
+`ifndef USE_MACRO
+                assign ext_q[s*16 +: 16] = 16'd0;           // no second RAM in this build
+`endif
                 reg [15:0] ext [0:XW-1];
                 reg [15:0] xq;
                 integer    j;
@@ -142,8 +160,10 @@ module prog_mem #(
                     end
                 end
                 assign rdata[s*32 + 16 +: 16] = xq;
-`endif
             end else begin : g_nox
+`ifndef USE_MACRO
+                assign ext_q[s*16 +: 16] = 16'd0;           // no second RAM in this build
+`endif
                 assign rdata[s*32 + 16 +: 16] = 16'd0;
                 wire _unused = &{wdata[31:16], 1'b0};
             end
