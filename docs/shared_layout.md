@@ -12,7 +12,7 @@ LOCAL = our own run of the Tiny Tapeout flow (LibreLane 3.1.0, the tools of the 
 | Hold time at the SRAM pins. The SRAM needs its inputs stable for a long time after the clock edge | 1. The clock reaches the SRAMs earlier (`odb_sram_clock.py`, step `Project.ShortenSramClock`). 2. The host signals pass a register on the falling clock edge in front of the SRAM pins (`src/prog_mem.v`) | Data for the SRAM changes half a clock away from the edge that reads it |
 | The router sent clock wires on detours of up to 2.7 times their length | The router keeps 2 % of the wiring free, placement still 10 % (`GRT_ADJUSTMENT` in `src/config.json`, step `Project.PlaceWithReserve`) | Hold margin before detailed wiring +0.073 ns instead of -0.057 ns |
 
-**The falling-edge registers do not change what the chip does.** A host write reaches the memory half a clock later, before the next rising edge that can use it. Checked with the full test suite, with the foundry SRAM model, and with Yosys: no difference in the 12 half clocks after a reset (a longer proof ran into its time limit), and two wrong versions made on purpose are found.
+**The falling-edge registers: no difference in behaviour was found.** A host write reaches the SRAM pins half a clock later, still before the rising edge at which the SRAM reads them. Evidence: the full test suite, also with the IHP SRAM model, and a comparison of old and new with Yosys. That comparison covers only the first 12 half clocks after a reset (longer ones ran into the time limit), so it is not a complete proof. It does find two wrong versions made on purpose.
 
 ## Result
 
@@ -47,10 +47,10 @@ All 224 supply pins of the four SRAMs are on the right net, and every supply wir
 
 ## Known weak points
 
-- **33 slow signals at the slow corner.** 31 are at SRAM input pins (0.60 to 0.83 ns, limit 0.595), one at the enable of a clock gate and the gate that drives it (2.71 ns, limit 2.51). At the typical corner 8 are left. These paths meet setup and hold, but above the limit the tool extrapolates the delay table. The wires are longer than estimated when the tool sized the drivers. The version on `main` has 4 of them. Cure for a later layout: stronger drivers at these pins.
+- **33 slow signals at the slow corner.** 31 are at SRAM input pins (0.60 to 0.83 ns, limit 0.595), one at the enable of a clock gate and the gate that drives it (2.71 ns, limit 2.51). At the typical corner 8 are left. Above the limit the tool extrapolates the delay table, so the margin there matters. Measured on the finished layout: the SRAM address pins over the limit have at least 3.0 ns setup (slow corner) and 0.34 ns hold (fast corner) in reserve, the read enable, write enable and data pins at least 6 ns of both, the clock gate 5.9 and 0.9 ns. The wires are longer than estimated when the tool sized the drivers. The version on `main` has 4 of them. Cure for a later layout: stronger drivers at these pins.
 - 3 outputs drive slightly more load than their limit (the worst 0.349 pF, limit 0.300).
 - Hold margin at the fast corner is small, as in the version on `main`. It includes 0.25 ns of clock uncertainty.
-- Magic reports overlaps in the metal around each SRAM, at the end of the supply pins. They come from the macro's own drawing and appear in the version on `main` too. The precheck uses KLayout and Magic on the finished GDS.
+- Magic reports overlaps in the metal around each SRAM, at the end of the supply pins. They come from the macro's own drawing and appear in the version on `main` too. The design rule check of the precheck (KLayout, on the finished GDS) passes.
 
 ## Reproduce
 
