@@ -36,7 +36,7 @@ The comparison suggested above was made: the guard halves are now in two more 64
 | Shared path, guards in flip-flops | 660,756 | 6,617 | 2 | 691,237 |
 | Shared path, guards in SRAM | 518,421 | 4,537 | 4 | 579,383 |
 
-These are synthesis numbers. Placement, routing and timing are separate.
+These are synthesis numbers. Placement, routing and timing are in [shared_layout.md](shared_layout.md).
 
 ## FPGA implementation
 

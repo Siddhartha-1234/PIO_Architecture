@@ -1,11 +1,11 @@
 # PIO shared-path experiment
 
-This independent variant of [V3.2 at ea49311](https://github.com/Siddhartha-1234/PIO_Architecture/tree/ea49311) asks whether two programmable machines and one configurable Manchester and CRC path can replace the transmit demonstration in the dedicated Ethernet unit. Start with the [Basys 3 and ESP32 lab](fpga/README.md), [results](docs/results.md) and [manual ASIC trial](docs/gds_trial.md).
+This independent variant of [V3.2 at ea49311](https://github.com/Siddhartha-1234/PIO_Architecture/tree/ea49311) asks whether two programmable machines and one configurable Manchester and CRC path can replace the transmit demonstration in the dedicated Ethernet unit. Start with the [Basys 3 and ESP32 lab](fpga/README.md), [results](docs/results.md), [layout at 60 MHz](docs/shared_layout.md) and [manual ASIC trial](docs/gds_trial.md).
 
 | Resource | Original V3.2 | Experiment |
 |---|---|---|
 | Program store per machine | 64 × 16 SRAM | Same |
-| Optional upper 16 bits | Addresses 0–7 | Addresses 0–63 |
+| Optional upper 16 bits | Addresses 0–7, in flip-flops | Addresses 0–63, in a second 64 × 16 SRAM |
 | Guard table | 8 rows | Same 8 rows, including unconditional row 0 |
 | Timing | 60 MHz and two fractional dividers | Same ASIC setting, separate 40 MHz board profile |
 | Ethernet | Dedicated TX and RX | Software sets prefix, length, fill and FCS on a reusable transmitter. No Ethernet RX or link pulses. |
