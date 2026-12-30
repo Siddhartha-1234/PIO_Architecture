@@ -38,8 +38,7 @@ module v3_core #(
     parameter P_PRX   = 1,
     parameter P_PTX   = 1,
     parameter P_MANCH = 1,
-    parameter P_LINE  = 1,
-    parameter P_ETH   = 0           // uses the pin drivers of pulse_tx: not together with P_PTX
+    parameter P_LINE  = 1
 ) (
     input  wire         clk,
     input  wire         rst_n,
@@ -103,6 +102,8 @@ module v3_core #(
     input  wire [1:0]   ls_end,
     input  wire [1:0]   ls_err,
     input  wire [1:0]   ls_crc_ok,
+    input  wire [1:0]   monitor_start, monitor_feed, monitor_bit,
+    output wire [31:0]  sm_frac,
     input  wire [31:0]  ls_crc,
     input  wire [1:0]   ls_room,
 
@@ -147,7 +148,7 @@ module v3_core #(
     output wire [7:0]   own_oe,
     output wire         own_release
 );
-    localparam [15:0] FEATURES = {7'd0, (P_ETH != 0), 1'b1, (P_LINE != 0), (P_MANCH != 0), (P_PTX != 0),
+    localparam [15:0] FEATURES = {4'd0, (P_PTX == 0 && P_MANCH != 0), 2'b11, 1'b0, 1'b1, (P_LINE != 0), (P_MANCH != 0), (P_PTX != 0),
                                   (P_PRX != 0), (P_CNT != 0), (P_SEQ != 0), (P_GUARD != 0)};
 
     wire         live, armed, ending, abort, zero, idle;
@@ -169,7 +170,7 @@ module v3_core #(
 
     // Bus to the blocks that keep their own registers:
     // 0 compare, 1 guard, 2 seq, 3 counters, 4 pulse_rx, 5 pulse_tx, 6 route, 7 manch, 8 line, 9 eth10
-    localparam NB = 10;
+    localparam NB = 11; // 10 frame monitor and fractional PIO divider settings
     wire             c_we, c_clr;
     wire [15:0]      c_addr, c_data;
     wire [NB-1:0]    b_hit, b_bad;
@@ -622,17 +623,12 @@ module v3_core #(
         assign {p0_q, p1_q, p0_pop, p1_pop, pt_busy, ptx_starved} = 6'd0;
         assign pt_otx = 2'd0;
     end endgenerate
-    generate if (P_ETH != 0) begin : g_eth
-        eth10 u_eth (
-            .clk (clk), .rst_n (rst_n), .clear (c_clr), .cfg_we (c_we), .cfg_addr (c_addr), .cfg_data (c_data),
-            .cfg_hit (b_hit[9]), .cfg_word (b_word[9*16 +: 16]), .bad (b_bad[9]), .bad_at (b_at[9*16 +: 16]),
-            .live (live), .armed (armed), .abort (abort), .freeze (pause), .zero (zero), .kick (act[13]),
-            .q_sel (et_q), .q_empty (txq_empty[et_q]), .q_data (et_q ? txq_data[31:16] : txq_data[15:0]), .q_pop (et_pop),
-            .r_sel (et_r), .r_full (rxq_full[et_r]), .r_push (et_push), .r_din (et_din), .own_tx (et_otx), .own_rx (et_orx),
-            .p_used (xp_used[1:0]), .p_pin (xp_pin[9:0]), .p_val (xp_val[1:0]), .p_od (xp_od[1:0]), .raw (raw),
-            .frame_end (et_end), .err (et_err), .busy (et_busy), .link_ok (link_ok), .status (et_status)
-        );
-    end else begin : g_noeth
+    // The shared transmitter uses one spare output for an optional complement.
+    wire inv_used, inv_val, tx_crc_enable, tx_crc_feed, tx_crc_bit;
+    wire [4:0] inv_pin;
+    wire [15:0] tx_crc_length;
+    wire [31:0] tx_crc_result;
+    generate if (1) begin : g_noeth
         assign b_hit[9] = 1'b0;
         assign b_bad[9] = 1'b0;
         assign b_word[9*16 +: 16] = 16'd0;
@@ -644,16 +640,19 @@ module v3_core #(
         assign et_status = 16'd0;
         wire _unused = &{raw, 1'b0};
         if (P_PTX == 0) begin : g_free
-            assign xp_used[1:0] = 2'd0;
-            assign xp_pin[9:0]  = 10'd0;
-            assign xp_val[1:0]  = 2'd0;
+            assign xp_used[1:0] = {1'b0, inv_used};
+            assign xp_pin[9:0]  = {5'd0, inv_pin};
+            assign xp_val[1:0]  = {1'b0, inv_val};
             assign xp_od[1:0]   = 2'd0;
         end
     end endgenerate
 
     wire mc_end, mc_busy, ln_done, ln_busy;
     generate if (P_MANCH != 0) begin : g_mc
-        manch u_mc (
+        manch #(.PAIR_AVAILABLE(P_PTX == 0)) u_mc (
+            .inv_used(inv_used), .inv_pin(inv_pin), .inv_val(inv_val),
+            .crc_enable(tx_crc_enable), .crc_length(tx_crc_length), .crc_result(tx_crc_result),
+            .crc_feed(tx_crc_feed), .crc_bit(tx_crc_bit),
             .clk (clk), .rst_n (rst_n), .clear (c_clr), .cfg_we (c_we), .cfg_addr (c_addr), .cfg_data (c_data),
             .cfg_hit (b_hit[7]), .cfg_word (b_word[7*16 +: 16]), .bad (b_bad[7]), .bad_at (b_at[7*16 +: 16]),
             .live (live), .armed (armed), .abort (abort), .freeze (pause), .zero (zero),
@@ -663,6 +662,7 @@ module v3_core #(
             .kick (act[13]), .frame_end (mc_end), .err (mc_err), .busy (mc_busy)
         );
     end else begin : g_nomc
+        assign {inv_used, inv_pin, inv_val, tx_crc_feed, tx_crc_bit} = 9'd0;
         assign b_hit[7] = 1'b0;
         assign b_bad[7] = 1'b0;
         assign b_word[7*16 +: 16] = 16'd0;
@@ -709,12 +709,23 @@ module v3_core #(
         if (!rst_n) fin_q <= 1'b0;
         else        fin_q <= act[15];
     end
+    wire fm_sync, fm_done, fm_error;
+    frame_crc u_frame_crc (
+        .tx_feed(tx_crc_feed), .tx_bit(tx_crc_bit), .tx_enable(tx_crc_enable),
+        .tx_length(tx_crc_length), .tx_result(tx_crc_result),
+        .clk(clk), .rst_n(rst_n), .clear(c_clr), .cfg_we(c_we), .cfg_addr(c_addr), .cfg_data(c_data),
+        .cfg_hit(b_hit[10]), .cfg_word(b_word[10*16 +: 16]), .bad(b_bad[10]), .bad_at(b_at[10*16 +: 16]),
+        .armed(armed), .abort(abort), .pause(pause), .zero(zero), .view(view), .view_old(view_old),
+        .feed(monitor_feed), .serial_bit(monitor_bit), .start(monitor_start), .sm_frac(sm_frac),
+        .sync_event(fm_sync), .done_event(fm_done), .error_event(fm_error));
+    // Pulse RX is absent from the Ethernet build. Full simulation retains its events.
+    wire [2:0] frame_events = (P_PRX != 0) ? {prx_bad, pr_sym} : {fm_error, fm_done, fm_sync};
     assign ev = {fault_q,                                       // 63
                  ~rxq_empty,                                    // 62, 61
                  mc_end | ln_done | et_end,                     // 60
                  sq_running, fin_q,                             // 59, 58
                  pt_busy | et_busy,                             // 57
-                 prx_bad, pr_sym,                               // 56, 55, 54
+                 frame_events,                               // 56, 55, 54
                  fr_coll, fr_busy, fr_bad, fr_ok,               // 53 .. 50
                  term,                                          // 49, 48
                  pulse, level,                                  // 47 .. 40, 39 .. 32

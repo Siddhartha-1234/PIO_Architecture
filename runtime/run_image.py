@@ -12,7 +12,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "..", "tools")]
+sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "..", "tools")]      # v3c is beside runtime/, or in tools/
 import loader                                                # noqa: E402
 from v3c.pack import intact                                  # noqa: E402
 
@@ -30,7 +30,8 @@ class DryChip:
         if cmd == 0x0A:
             a[1] = self.img["version"]
         elif cmd == 0x10:
-            word = {0: 0x0300, 9: self.img["clock_hz"] // 1000, 10: 1, 12: self.img["profile"]}.get(f[1], 0)
+            word = {0: 0x0300, 9: self.img["clock_hz"] // 1000, 10: loader.ABI["map_revision"], 12: self.img["profile"],
+                    **({0x11: 0x0EE5, 0x14: 64} if self.img["target"] == "shared60" else {})}.get(f[1], 0)
             a[2:4] = [word >> 8, word & 255]
         elif cmd == 0x11:
             self.v3[f[1] << 8 | f[2]] = f[3] << 8 | f[4]
@@ -45,6 +46,11 @@ class DryChip:
         elif cmd == 0x0E:
             for i in range(len(f) // 2 - 1):
                 a[2 + 2 * i:4 + 2 * i] = self.mem.get(f[1] + i, [0, 0])
+        elif cmd == 0x17:
+            self.mem.update({f[1] + i: f[2 + 4 * i:6 + 4 * i] for i in range(len(f) // 4)})
+        elif cmd == 0x18:
+            for i in range(len(f) // 4):
+                a[2 + 4 * i:6 + 4 * i] = self.mem.get(f[1] + i, [0] * 4)
         elif cmd == 0x0C:
             a = [8] * len(f)
         return a
@@ -54,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
     ap.add_argument("--port")
-    ap.add_argument("--lab", default=os.path.join(HERE, "..", "..", "FPGA_V3", "proto_lab", "lab"), help="folder with bridge.py")
+    ap.add_argument("--lab", default=os.path.join(HERE, "..", "..", "fpga", "proto_lab", "lab"), help="folder with bridge.py")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--push", action="append", default=[], metavar="QUEUE:HEX,HEX", help="words to send before the start")
     ap.add_argument("--read", type=int, action="append", default=[], metavar="QUEUE", help="read this queue at the end")

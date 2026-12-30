@@ -1,3 +1,5 @@
+> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+
 # The PIO-Style Engine: Every File and Every Block Explained
 
 > **This document describes engine v1** (git tag `v1`, 50 MHz, 32 shared instructions). Version 2 keeps all of it and adds

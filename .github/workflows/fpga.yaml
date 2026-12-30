@@ -1,19 +1,27 @@
-name: fpga
-
-on:
-  push:
-    # Comment out (or remove) the following line to run the FPGA workflow on every push:
-    branches: none
-  workflow_dispatch:
-
+name: Basys 3 wrapper simulation
+on: [push, workflow_dispatch]
 jobs:
-  fpga:
+  wrapper:
+    strategy:
+      matrix:
+        mhz: [40, 60]
     runs-on: ubuntu-26.04
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          submodules: recursive
-
-      - name: FPGA bitstream for TT ASIC Sim (ICE40UP5K)
-        uses: TinyTapeout/tt-gds-action/fpga/ice40up5k@ttihp27a
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: python -m pip install -r test/requirements.txt
+      - name: Probe board, reload programs and capture JC pins
+        working-directory: fpga/sim
+        run: |
+          BOARD_MHZ=${{ matrix.mhz }} SAVE_WAVES="$GITHUB_WORKSPACE/captures" make -B
+          python -m cocotb_tools.check_results results.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulated-outputs-${{ matrix.mhz }}
+          path: |
+            fpga/sim/results.xml
+            captures/

@@ -1,7 +1,7 @@
 # Tiny Tapeout project information
 project:
-  title:        "PIO-style programmable protocol engine"      # Project title
-  author:       "Siddhartha"      # Your name
+  title:        "Guarded PIO with shared Manchester TX"      # Project title
+  author:       "Siddhartha Agarwal and Dhruv Bhavsar"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Two state machines run a protocol program loaded over SPI: UART, SPI, I2C and more without new silicon"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
@@ -20,6 +20,7 @@ project:
     - "tt_um_SiddMadeUp_pio.v"
     - "spi_host.v"
     - "prog_mem.v"
+    - "frame_crc.v"
     - "pio_sm.v"
     - "pio_line.v"
     - "pio_pins.v"
@@ -42,7 +43,6 @@ project:
     - "pulse_rx.v"
     - "pulse_tx.v"
     - "manch.v"
-    - "eth10.v"
     - "line_stream.v"
     - "deadline.v"
     - "pin_owner.v"

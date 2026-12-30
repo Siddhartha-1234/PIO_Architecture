@@ -11,10 +11,9 @@ import random
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
 
 from model_v3 import Chip3
-from test_random import FIELDS, GL, pack, unpack, program, setting, instruction
+from test_random import after_edge, FIELDS, GL, pack, unpack, program, setting, instruction
 
 SEED = int(os.environ.get("SEED", "1"))
 CLOCKS = int(os.environ.get("CLOCKS", "60000"))
@@ -72,10 +71,10 @@ async def test_random_v3(dut):
     cocotb.start_soon(Clock(dut.clk, 20834, unit="ps").start())
     dut.ena.value, dut.ui_in.value, dut.uio_in.value, dut.rst_n.value = 1, 1, 0, 0
     for _ in range(4):
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
     dut.rst_n.value = 1
     for _ in range(4):
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
     chip = Chip3()
     u = dut.user_project.u_host
     # the free running time base started with the reset
@@ -168,7 +167,7 @@ async def test_random_v3(dut):
         dut.uio_in.value = inputs & 0xFF
         before = [(sm.pc, sm.mem[sm.pc], sm.mode) for sm in chip.sm]
         chip.step(inputs, host)
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
         clock += 1
         where = f"seed {SEED}, clock {clock}, host {host}"
         for i, sm in enumerate(chip.sm):

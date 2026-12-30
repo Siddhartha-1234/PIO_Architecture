@@ -1,0 +1,10 @@
+# Hold JC3 low until host IRQ0 is set by SPI 13 01.
+target shared60
+clock 60MHz
+pin READY 10 out
+guard 1 event=20 level=1
+program sm0 set=READY set_count=1
+    set pins 0
+    set pins 1 guard=1
+done: jmp done
+.end

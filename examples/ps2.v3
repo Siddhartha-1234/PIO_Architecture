@@ -1,0 +1,71 @@
+# PS/2 host for a keyboard or a mouse, both directions. The device makes the clock. Both lines need pull-ups.
+#
+# Received byte: (word >> 7) & FF from RX0.   0000 = the device took our byte.   FFFF = error, the code is in the error report:
+#   1 no clock   2 parity   7 stop bit   9 no acknowledge
+# Send a byte: ~(byte << 1 | odd parity << 9 | 1 << 10) & 7FF to TX0 (a 1 pulls the line low).
+# Example, command ED (set the LEDs):  --push 0:25 --read 0
+target v31_eth60
+pin DATA 0 opendrain
+pin CLK 1 opendrain
+
+program sm0 tick=1us out=DATA set=CLK in=DATA jmp_pin=CLK timeout=16ms crc=1:1:0 residue=0x8000 far crc_pins
+start:
+idle:
+    mov x status            # something to send?
+    jmp !x send
+    jmp pin idle            # CLK is still high
+    crc start               # parity is a CRC of one bit
+    mov isr null
+    set x 9                 # start bit, 8 data bits, parity
+bit:
+    wait 0 pin CLK timed
+    in pins 1
+    wait 1 pin CLK timed
+    jmp x-- bit
+    wait 0 pin CLK timed
+    mov osr pins            # stop bit
+    wait 1 pin CLK timed
+    crc check
+    out x 1
+    jmp !x nostop
+    push
+    jmp idle
+nostop:
+    report 7
+    jmp bad
+send:
+    pull
+    set pindirs 1           # hold CLK low: the device must listen
+    set x 3
+hold:
+    nop [30]
+    jmp x-- hold
+    out pindirs 1 [4]       # start bit
+    set pindirs 0 [3]       # let CLK go
+    set x 9
+next:
+    wait 0 pin CLK timed
+    out pindirs 1
+    wait 1 pin CLK timed
+    jmp x-- next
+    wait 0 pin CLK timed
+    mov osr pins            # the answer of the device
+    wait 1 pin CLK timed
+    out x 1
+    jmp !x taken
+    report 9
+    jmp bad
+taken:
+    mov isr null
+    push
+    jmp idle
+.error
+bad:
+    mov osr null            # after every error: release both lines
+    out pindirs 1
+    set pindirs 0
+    mov isr ~null
+    push
+    wait 1 pin CLK
+    jmp idle
+.end

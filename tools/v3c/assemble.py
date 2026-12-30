@@ -1,116 +1,207 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Text assembler for the two state machines. The encoder is test/pio_asm.py, the one all tests use.
+"""Text assembler for the two state machines. The encoder is pio_asm.py, the one all chip tests use.
 
     label:   jmp x-- label [6]       wait 1 pin 0 timed      set pins 3 side 1      ldi y 0x2D80
     .wrap_target / .wrap / .error    mark the loop and the error handler
+    [6]                              6 ticks more: the instruction lasts 7
+    [400ns]  [2us-1]  [400ns-jump]   the instruction lasts so long, less the ticks of its neighbours
 """
 
-import os
 import re
-import sys
+from fractions import Fraction
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "test"))
-import pio_asm as a                                          # noqa: E402
+from . import pio_asm as a
+from .errors import V3Error
+from .parser import SEC, integer
 
-from .errors import V3Error                                  # noqa: E402
-from .parser import integer                                  # noqa: E402
+ARGS = {                                                     # what may follow each instruction, for the message
+    "jmp": "jmp [condition] label", "wait": "wait 0|1 gpio|pin|irq number [timed], wait bit [timed] or wait change [timed]",
+    "in": "in source bits", "out": "out destination bits", "push": "push [noblock] [timed]", "pull": "pull [noblock] [timed]",
+    "mov": "mov destination [~|::]source", "irq": "irq [clear|wait] number", "set": "set destination value", "ldi": "ldi destination value",
+    "error": "error code", "report": "report code", "crc": "crc start|check", "line": "line rx|tx", "clear_events": "clear_events", "nop": "nop",
+}
 
-CRC_OPS = {"start": a.crc_start, "check": a.crc_check}
+
+class Context:
+    """What an instruction needs to know about its program."""
+    def __init__(self, far=False, side=False, tick=Fraction(1), hz=1, jump=1, tolerance=Fraction(5, 100), pin=None, in_base=0):
+        self.far, self.side, self.tick, self.hz, self.jump, self.tolerance = far, side, tick, hz, jump, tolerance      # tick: in clocks
+        self.pin, self.in_base = pin, in_base                # pin(name, line) -> number
+        self.starts, self.times, self.slow = set(), [], []                       # (line, wanted s, real s); lines of taken jumps that cost one clock more
 
 
-def assemble(lines, far, side_on, limit):
+def assemble(lines, ctx, limit):
     """[(line number, text)] -> words, {pc: line}, marks {wrap_target, wrap, error, labels}."""
     labels, items, marks = {}, [], {}
     pc = 0
     for no, s in lines:
-        while m := re.match(r"([A-Za-z_]\w*):\s*", s):
-            if m[1] in labels:
+        while m := re.match(r"([A-Za-z_]\w*):(?!:)\s*", s):
+            if m[1].lower() in labels:
                 raise V3Error("E_ASM_02", f"label '{m[1]}' twice", no)
-            labels[m[1]] = pc
+            labels[m[1].lower()] = pc
             s = s[m.end():]
         if not s:
             continue
         if s in (".wrap_target", ".wrap", ".error"):
+            if s[1:] in marks:
+                raise V3Error("E_ASM_02", f"'{s}' twice", no)
             marks[s[1:]] = (pc - 1, no) if s == ".wrap" else (pc, no)
             continue
+        if s[0] == ".":
+            raise V3Error("E_ASM_05", f"no mark '{s}'. Known: .wrap_target, .wrap, .error, .end", no)
         items.append((pc, no, s))
         pc += 2 if s.split()[0].lower() == "ldi" else 1
-    words, where = [], {}
+    if not items:
+        raise V3Error("E_ASM_03", "the program has no instruction", lines[0][0] if lines else None)
+    if pc > limit:
+        raise V3Error("E_STORE_01", f"{pc} words with the handler and constants, available {limit}", lines[0][0])
+    words, where, ctx.starts = [], {}, {i[0] for i in items}
     for pc, no, s in items:
         try:
-            got = one(s, labels, far, side_on, no)
+            row, text = 0, s
+            if m := re.search(r"\s+guard=(\S+)$", s):
+                row, text = integer(m[1], no), s[:m.start()].strip()
+                if not 1 <= row <= 7:
+                    raise V3Error("E_GUARD", "use guard=1 through guard=7", no)
+            got = one(text, labels, ctx, no)
+            got[0] |= row << 28
         except ValueError as e:
             raise V3Error("E_ASM_01", f"{s}: {e}", no) from None
         for w in got:
             where[len(words)] = no
             words.append(w)
-    if len(words) > limit:
-        raise V3Error("E_STORE_01", f"{len(words)} words with the handler and constants, available {limit}", lines[0][0])
-    for name, at in labels.items():
-        if at >= len(words):
-            raise V3Error("E_ASM_03", f"label '{name}' points behind the last instruction", lines[-1][0])
+    for name, at in [*labels.items(), *((f".{k}", v[0]) for k, v in marks.items())]:
+        if not 0 <= at < len(words):
+            raise V3Error("E_ASM_03", f"'{name}' points outside the program", lines[-1][0])
     marks["labels"] = labels
     return words, where, marks
 
 
-def one(s, labels, far, side_on, no):
-    delay, level = 0, None
-    if m := re.search(r"\[(\d+)\]\s*$", s):
-        delay, s = int(m[1]), s[:m.start()].strip()
-    if m := re.search(r"\bside\s+([01])\s*$", s):
-        level, s = int(m[1]), s[:m.start()].strip()
-    if (level is not None) != bool(side_on):
-        raise V3Error("E_ASM_04", "with side= every instruction needs 'side 0' or 'side 1', without it none may have one", no)
-    w = s.replace(",", " ").lower().split()
-    timed = "timed" in w
-    w = [x for x in w if x != "timed"]
-    op, args = w[0], w[1:]
-    k = {"d": delay}
+def delay(text, ctx, no):
+    """The number in the delay field."""
+    text = text.replace(" ", "")
+    if re.fullmatch(r"\d+", text):
+        return int(text)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(ns|us|ms|s)((?:[-+](?:\d+|jump))*)", text)
+    if not m:
+        raise V3Error("E_ASM_07", f"[{text}]: a delay is a number of ticks, or a time like [400ns], [2us-1], [400ns-jump]", no)
+    want = Fraction(m[1]) * SEC[m[2]]
+    exact = want * ctx.hz / ctx.tick
+    n = max(1, round(exact))
+    if abs(n / exact - 1) > ctx.tolerance:
+        raise V3Error("E_TIME_08", f"[{text}]: one tick is {float(ctx.tick / ctx.hz) * 1e9:.4g} ns, the nearest time is "
+                                   f"{float(n * ctx.tick / ctx.hz) * 1e9:.5g} ns, outside {float(ctx.tolerance) * 100:g} %", no)
+    ctx.times.append((no, want, n * ctx.tick / ctx.hz))
+    for sign, what in re.findall(r"([-+])(\d+|jump)", m[3]):
+        n += (1 if sign == "+" else -1) * (ctx.jump if what == "jump" else int(what))
+    if n < 1:
+        raise V3Error("E_TIME_08", f"[{text}]: nothing is left for this instruction ({n} ticks)", no)
+    return n - 1
 
-    def num(x):
-        return integer(x, no)
+
+def one(s, labels, ctx, no):
+    d, level = 0, None
+    if m := re.search(r"\[([^\]]*)\]\s*$", s):
+        d, s = delay(m[1], ctx, no), s[:m.start()].strip()
+    if m := re.search(r"\bside\s+(\S+)\s*$", s, re.I):
+        if m[1] not in ("0", "1"):
+            raise V3Error("E_ASM_04", f"side {m[1]}: a side value is 0 or 1", no)
+        level, s = int(m[1]), s[:m.start()].strip()
+    if (level is not None) != bool(ctx.side):
+        raise V3Error("E_ASM_04", "with side= every instruction needs 'side 0' or 'side 1', without it none may have one", no)
+    raw = s.replace(",", " ").split()
+    op, args = raw[0].lower() if raw else "", raw[1:]
+    if op not in ARGS:
+        raise V3Error("E_ASM_05", f"no instruction '{op}'. Known: {', '.join(ARGS)}", no)
+
+    def bad(why):
+        return V3Error("E_ASM_05", f"{s}: {why}. Form: {ARGS[op]}", no)
+
+    def flag(word):
+        low = [x.lower() for x in args]
+        if word in low:
+            del args[low.index(word)]
+            return True
+        return False
+
+    def count(n):
+        if len(args) != n:
+            raise bad(f"{len(args)} words after '{op}', {n} are needed")
+
+    def key(x, table, what):
+        if x.lower() not in table:
+            raise bad(f"no {what} '{x}', one of {', '.join(k for k in table if k)}")
+        return x.lower()
+    most = (15 if ctx.far and op == "jmp" else 31) >> (level is not None)
+    if d > most:
+        ns = float((most + 1) * ctx.tick / ctx.hz) * 1e9
+        raise V3Error("E_ASM_08", f"{s}: this instruction can last at most {most + 1} ticks = {ns:.5g} ns here, {d + 1} are asked. "
+                                  "Put a 'nop [...]' behind it, or use a longer tick", no)
+    k = {"d": d}
     if op == "jmp":
-        cond, dest = ("", args[0]) if len(args) == 1 else (args[0], args[1])
-        orig = {x.lower(): v for x, v in labels.items()}
-        if dest not in orig and not re.fullmatch(r"\d+|0x[0-9a-f]+", dest):
+        if len(args) not in (1, 2):
+            count(1)
+        cond, dest = ("", args[0]) if len(args) == 1 else (key(args[0], a.JMP_COND, "condition"), args[1])
+        if dest.lower() in labels:
+            at = labels[dest.lower()]
+        elif re.fullmatch(r"\d+|0x[0-9a-fA-F]+", dest):
+            at = int(dest, 0)
+            if at not in ctx.starts:
+                raise V3Error("E_ASM_03", f"jump to {at}: that is outside the program, or the constant of an ldi", no)
+        else:
             raise V3Error("E_ASM_05", f"no label '{dest}'", no)
-        at = orig[dest] if dest in orig else num(dest)
-        if cond not in a.JMP_COND:
-            raise V3Error("E_ASM_05", f"no condition '{cond}'", no)
-        res = a.jmp(at, cond, far=far, **k)
-    elif op == "wait" and args[0] == "change":
-        res = a.wait_change(timed=timed, **k)
-    elif op == "wait" and args[0] == "bit":
-        res = a.wait_bit(timed=timed, **k)
+        res = a.jmp(at, cond, far=ctx.far, **k)
+        if not d and ctx.jump > 1:
+            ctx.slow.append(no)
     elif op == "wait":
-        res = a.wait(num(args[0]), args[1], num(args[2]), timed=timed, **k)
-    elif op == "in":
-        res = a.in_(args[0], num(args[1]), **k)
-    elif op == "out":
-        res = a.out(args[0], num(args[1]), **k)
+        timed = flag("timed")
+        if len(args) == 1 and args[0].lower() in ("change", "bit"):
+            res = (a.wait_change if args[0].lower() == "change" else a.wait_bit)(timed=timed, **k)
+        else:
+            count(3)
+            src = key(args[1], a.WAIT_SRC, "source")
+            if args[0] not in ("0", "1"):
+                raise bad("the level is 0 or 1")
+            if re.fullmatch(r"\d+", args[2]) or src == "irq":
+                n = integer(args[2], no)
+            else:
+                n = ctx.pin(args[2], no) - (ctx.in_base if src == "pin" else 0)
+            if not 0 <= n <= (19 if src == "gpio" else 1 if src == "irq" else 15):
+                raise bad(f"{src} {n} does not exist (for 'pin' the number counts from in=)")
+            res = a.wait(int(args[0]), src, n, timed=timed, **k)
+    elif op in ("in", "out"):
+        count(2)
+        res = (a.in_ if op == "in" else a.out)(key(args[0], a.IN_SRC if op == "in" else a.OUT_DST, "source" if op == "in" else "destination"),
+                                               integer(args[1], no), **k)
     elif op in ("push", "pull"):
-        res = getattr(a, op)(block="noblock" not in args, timed=timed, **k)
+        timed, noblock = flag("timed"), flag("noblock")
+        count(0)
+        res = getattr(a, op)(block=not noblock, timed=timed, **k)
     elif op == "mov":
+        count(2)
         how = next((p for p in ("~::", "::", "~") if args[1].startswith(p)), "")
-        res = a.mov(args[0], args[1][len(how):], how, **k)
+        res = a.mov(key(args[0], a.MOV_DST, "destination"), key(args[1][len(how):], a.MOV_SRC, "source"), how, **k)
     elif op == "irq":
-        res = a.irq(num(args[-1]), clear="clear" in args, wait_="wait" in args, **k)
-    elif op == "set":
-        res = a.set_(args[0], num(args[1]), **k)
-    elif op == "ldi":
-        res = a.ldi(args[0], num(args[1]), **k)
+        clear, wait_ = flag("clear"), flag("wait")
+        count(1)
+        n = integer(args[0], no)
+        if n not in (0, 1):
+            raise bad("there are only the flags 0 and 1")
+        res = a.irq(n, clear=clear, wait_=wait_, **k)
+    elif op in ("set", "ldi"):
+        count(2)
+        table = a.SET_DST if op == "set" else {"x": 0, "y": 1, "isr": 2, "osr": 3}
+        res = (a.set_ if op == "set" else a.ldi)(key(args[0], table, "destination"), integer(args[1], no), **k)
     elif op in ("error", "report"):
-        res = getattr(a, op)(num(args[0]), **k)
-    elif op == "crc":
-        res = CRC_OPS[args[0]](**k)
-    elif op == "line":
-        res = {"rx": a.line_rx, "tx": a.line_tx}[args[0]](**k)
-    elif op == "clear_events":
-        res = a.clear_events(**k)
-    elif op == "nop":
-        res = a.mov("y", "y", **k)
+        count(1)
+        res = getattr(a, op)(integer(args[0], no), **k)
+    elif op in ("crc", "line"):
+        count(1)
+        table = {"start": a.crc_start, "check": a.crc_check} if op == "crc" else {"rx": a.line_rx, "tx": a.line_tx}
+        res = table[key(args[0], table, "action")](**k)
     else:
-        raise V3Error("E_ASM_05", f"no instruction '{op}'", no)
+        count(0)
+        res = a.clear_events(**k) if op == "clear_events" else a.mov("y", "y", **k)
     if level is not None:
-        res = a.side(res, level, far=far and op == "jmp")
+        res = a.side(res, level, far=ctx.far and op == "jmp")
     return res if isinstance(res, list) else [res]

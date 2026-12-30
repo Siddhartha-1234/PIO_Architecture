@@ -1,0 +1,12 @@
+Warning: ignoring unsupported XDC option '-name' (on line 7)
+Warning: ignoring unsupported XDC option '-waveform' (on line 7)
+Warning: ignoring unsupported XDC command 'set_false_path' (on line 69)
+Warning: ignoring unsupported XDC command 'set_false_path' (on line 70)
+Warning: [current_design] isn't supported, ignoring (on line 73)
+Warning: [current_design] isn't supported, ignoring (on line 74)
+Warning: [current_design] isn't supported, ignoring (on line 75)
+Info: Max frequency for clock 'clk_sys': 59.48 MHz (PASS at 40.00 MHz)
+Info: Max frequency for clock 'clk_sys': 49.60 MHz (PASS at 40.00 MHz)
+Info: Max frequency for clock 'clk_sys': 49.60 MHz (PASS at 40.00 MHz)
+Info: Max frequency for clock 'clk_sys': 49.60 MHz (PASS at 40.00 MHz)
+7 warnings, 0 errors

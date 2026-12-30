@@ -13,7 +13,14 @@ ifneq ($(GATES),yes)
 
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl
+ifeq ($(SRAM),yes)
+COMPILE_ARGS += -DUSE_MACRO -DFUNCTIONAL
+V32_MODELS = $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_sram/verilog
+VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(filter-out sram_64x16_bb.v,$(PROJECT_SOURCES)))
+VERILOG_SOURCES += $(V32_MODELS)/RM_IHPSG13_1P_64x16_c2.v $(V32_MODELS)/RM_IHPSG13_1P_core_behavioral.v
+else
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
+endif
 
 else
 
@@ -48,9 +55,14 @@ COMPILE_ARGS 		+= $(DEFS)
 VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 
+comma := ,
 # List test modules to run, separated by commas and without the .py suffix:
 # The first four are the tests of version 2.1, unchanged except for the version number.
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_heldout,test_v31,test_eth,test_can_node,test_jtag,test_ps2,test_swd,test_sram
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_examples,test_heldout,test_v31,test_shared,test_can_node,test_jtag,test_ps2,test_swd,test_sram,test_v32
+ifeq ($(GATES),yes)
+# The example programs run on the RTL only: they add nothing about the netlist, and minutes of UART and I2C take hours there.
+override COCOTB_TEST_MODULES := $(subst $(comma)test_examples,,$(COCOTB_TEST_MODULES))
+endif
 export V3_ROOT ?= $(PWD)/..
 
 # include cocotb's make rules to take care of the simulator setup

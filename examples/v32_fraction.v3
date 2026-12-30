@@ -1,0 +1,8 @@
+# A square wave at 12 MHz. Two PIO ticks per period at 60 MHz / 2.5.
+target v32_eth60
+clock 60MHz
+pin SIGNAL 10 out
+program sm0 baud=12000000baud ticks=2 set=SIGNAL set_count=1
+    set pins 1
+    set pins 0
+.end

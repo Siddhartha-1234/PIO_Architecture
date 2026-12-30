@@ -1,0 +1,16 @@
+# JTAG controller in two instructions: TCK by side-set, TMS and TDI from the queue, TDO back to the queue.
+# The host sends pairs {TDI, TMS}, 8 clocks in a word, highest first, and reads the TDO of 16 clocks in a word. It keeps the state of the TAP.
+# 50 kHz as written. Faster: -D HALF=125ns gives 4 MHz.
+# Example, 16 clocks with TMS = 1 (reset), TDI = 1:  --push 0:FFFF,FFFF --read 0
+target v31_eth60
+let HALF = 10us             # half a clock period
+pin TMS 8 out
+pin TDI 9 out
+pin TCK 10 out
+pin TDO 15 in
+
+program sm0 tick=HALF out=TMS in=TDO side=TCK autopull=16 autopush=16 out_shift=left in_shift=left
+start:
+    out pins 2 side 0
+    in pins 1 side 1
+.end

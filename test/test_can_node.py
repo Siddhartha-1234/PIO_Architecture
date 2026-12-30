@@ -32,10 +32,10 @@ from pio_asm import (jmp, wait, in_, out, push, pull, mov, irq, set_, report, wa
                      pin_bases, execctrl, wrap, ctrl, line, crc_settings, side_setting,
                      SET_CLKDIV, SET_PINS, SET_EXECCTRL, SET_WRAP, SET_PC, SET_CTRL, SET_ERR, SET_TLIMIT, SET_BITLEN, SET_SAMPLE,
                      SET_LINE, SET_POLY, SET_CRCINIT, SET_RESIDUE, SET_SIDE, ERR_TIMEOUT, ERR_CRC, ERR_STUFF, ERR_LOST, ERR_ARB, ERR_BIT)
-from test import uo_bit
+from test import uo_bit, CLOCK_HZ
 from test_v21 import FastHost
 
-BIT = 96                                                     # 500 kbit/s at 48 MHz
+BIT = CLOCK_HZ // 500_000  # 120 clocks at 60 MHz. The delay instructions below also assume this rate.
 TXD, RXD = 8, 15
 ERR_FORM, ERR_EXT, ERR_ACK = 7, 8, 9
 GOOD, OWN, REFUSED = 0xFFFE, 0xFFFF, 0xFFFC
@@ -68,8 +68,8 @@ def rx_program():
         in_("status", 1), mov("x", "isr"),                   # flag 0 stays in ISR until the verdict
         wait_bit(), line_rx(),                               # CRC delimiter. LINE RX: from here on nothing is stuffed
         ("dlm", "pin"), ("form",),
-        "dlm", ("own", "x--", 13),
-        set_("pins", 0, d=31), mov("x", "x", d=31), mov("x", "x", d=31), set_("pins", 1),      # our ACK: one bit by the count.
+        "dlm", ("own", "x--", 13), mov("x", "x", d=5),  # 6 extra clocks to start ACK
+        set_("pins", 0, d=31), mov("x", "x", d=31), mov("x", "x", d=31), mov("x", "x", d=23), set_("pins", 1),      # our ACK: one bit by the count.
         "own", wait_bit(),                                   # (its edge comes back late on a long bus and moves the bit clock)
         "end", set_("y", 7),                                 # ACK delimiter and 7 bits end of frame
         "eof", line_rx(), wait_bit(), ("one", "pin"),
@@ -85,16 +85,16 @@ def rx_program():
 def tx_program():
     return link([
         "next", pull(), out("x", 16),
-        "idle", set_("y", 31),                               # a free bus: 32 looks at it, 33 clocks apart = 11 bits
+        "idle", set_("y", 31),                               # a free bus: 32 looks at it, 42 clocks apart = 11.2 bits
         "look", ("high", "pin"), ("idle",),
-        "high", mov("y", "y", d=30), ("look", "y--"),
+        "high", mov("y", "y", d=30), mov("y", "y", d=8), ("look", "y--"),
         irq(0), crc_start(), line_tx(),
         "bit", out("line", 1), ("bit", "x--"),
         mov("osr", "crc"), out("line", 15),
         wait_bit(), set_("pins", 1), set_("y", 7),           # CRC delimiter
-        wait_bit(d=31), mov("x", "x", d=31), mov("x", "x", d=6),        # ACK slot, up to its sample point
+        wait_bit(d=31), mov("x", "x", d=31), mov("x", "x", d=15),        # Check ACK near 2/3 of the bit, before the peer releases at 70%
         ("noack", "pin"),
-        "eof", wait_bit(d=31), mov("x", "x", d=31), ("one", "pin"),
+        "eof", wait_bit(d=31), mov("x", "x", d=31), mov("x", "x", d=15), ("one", "pin"),
         report(ERR_FORM), ("fail",),
         "one", ("eof", "y--"),
         irq(0, clear=True), mov("isr", "null"), push(), ("next",),
@@ -246,6 +246,7 @@ def on_wire(bits, bad_crc=False):
 
 # ---------------------------------------------------------------- the host side
 async def start(dut, delay=10, ppm=0, **k):
+    assert CLOCK_HZ == 60_000_000, "this CAN program is timed for the V3.2 Ethernet profile"
     host = FastHost(dut)
     host.ui |= 1 << (RXD - 12)
     await host.reset()

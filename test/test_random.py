@@ -13,7 +13,7 @@ import random
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
+from cocotb.triggers import RisingEdge, Timer
 
 from model import Chip
 
@@ -115,6 +115,13 @@ def setting(r, sel, hot=0):
     return r.randrange(0x10000)
 
 
+async def after_edge(dut):
+    """Just after the next rising edge: there the registers of spi_host change, which these tests overwrite. Not at the falling
+    edge: prog_mem reads the host signals there, so they must be stable by then, as they are in the chip."""
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+
+
 @cocotb.test(skip=GL)
 async def test_random_programs(dut):
     """Every register of both state machines, every pin, every clock."""
@@ -126,10 +133,10 @@ async def test_random_programs(dut):
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     for _ in range(4):
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
     dut.rst_n.value = 1
     for _ in range(4):
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
     chip = Chip()
     u = dut.user_project.u_host
     inputs, todo, clock, ran, seen, errors = 0, [], 0, [0, 0], set(), set()
@@ -201,7 +208,7 @@ async def test_random_programs(dut):
         dut.uio_in.value = inputs & 0xFF
         before = [(sm.pc, sm.mem[sm.pc], sm.imm) for sm in chip.sm]
         chip.step(inputs, host)
-        await FallingEdge(dut.clk)
+        await after_edge(dut)
         clock += 1
         # ------------------------------------------------ compare
         for i, sm in enumerate(chip.sm):

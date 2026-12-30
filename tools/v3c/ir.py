@@ -5,7 +5,9 @@ import json
 import os
 from dataclasses import dataclass, field
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if not os.path.exists(os.path.join(ROOT, "spec")):          # in the chip repository this package is tools/v3c
+    ROOT = os.path.dirname(ROOT)
 ABI = json.load(open(os.path.join(ROOT, "spec", "abi.yaml"), encoding="utf-8"))
 REG = {r["name"]: r for r in ABI["registers"]}
 BY_ADDR = {r["addr"]: r for r in ABI["registers"]}

@@ -1,45 +1,45 @@
-# PIO-style programmable protocol engine
+# PIO shared-path experiment
 
-The basic engine for the Jane Street Protocol Emulator ASIC entry (Tiny Tapeout, IHP sg13cmos5l, 8x4 tiles).
+This independent variant of [V3.2 at ea49311](https://github.com/Siddhartha-1234/PIO_Architecture/tree/ea49311) asks whether two programmable machines and one configurable Manchester and CRC path can replace the transmit demonstration in the dedicated Ethernet unit. Start with the [Basys 3 and ESP32 lab](fpga/README.md), [results](docs/results.md), [layout at 60 MHz](docs/shared_layout.md) and [manual ASIC trial](docs/gds_trial.md).
 
-- `src/` holds the RTL. `tt_um_SiddMadeUp_pio.v` is the top module.
-- `test/` holds the cocotb tests. Run `make -B` in `test/`.
-- `docs/CODE_EXPLAINED.md` explains every file and every block of code.
-- `docs/info.md` is the Tiny Tapeout datasheet page.
+| Resource | Original V3.2 | Experiment |
+|---|---|---|
+| Program store per machine | 64 × 16 SRAM | Same |
+| Optional upper 16 bits | Addresses 0–7, in flip-flops | Addresses 0–63, in a second 64 × 16 SRAM |
+| Guard table | 8 rows | Same 8 rows, including unconditional row 0 |
+| Timing | 60 MHz and two fractional dividers | Same ASIC setting, separate 40 MHz board profile |
+| Ethernet | Dedicated TX and RX | Software sets prefix, length, fill and FCS on a reusable transmitter. No Ethernet RX or link pulses. |
 
-Version 3 (`docs/v3.md`) adds hardware that moves data by itself: timers, shifters, logic tables, word matching, deadlines, input filters, edge
-capture, a queue route and a debugger. Everything is off after a reset, and then the chip behaves as version 2.1.
+```text
+Host SPI ──┬─► program SRAM + guard extensions ─► SM0 and SM1 ─► pins
+           ├─► configurable timers, shifters, events and FIFO routing
+           └─► TX FIFO ─► prefix / data / fill ─► Manchester ─► pins
+                              └─► shared CRC ─► trailer ─┘
+```
 
-- `spec/abi.yaml`: the interface as data. `targets/`: the chip variants.
-- `tools/v3c/`: the compiler from a protocol description to a chip image (`docs/v3c.md`). `runtime/`: the loader. `examples/`: descriptions.
-- `formal/`: proofs of the small blocks. `variants/`: trials that are not in the submission sources (`docs/variants.md`).
-- `docs/verification.md`: what was checked, how, and what was not.
+The 10 Mbit/s result is a digital waveform test. Change the settings to send a different frame with CRC-8. Then replace the PIO program to drive a 24-channel TLC5947 without a peripheral-specific RTL change. All three run on the same build. See [registers and instruction layout](docs/shared.md).
 
-**This is version 3.1 with Ethernet at 60 MHz and the programs in SRAM.** It has 10BASE-T transmit and receive (`docs/ethernet.md`), program words with a guard, two event
-counters, compare with numbers, replay of a queue, HDLC stuffing and a four-wire host link (`docs/v31.md`). The program memory is one IHP SRAM (64 x 16) for each state machine.
-A taken jump costs one more clock at full speed (`docs/info.md`).
+## Write your own protocol
 
-**Status (26 Dec 2026, commit `205e44d`):** local layout at 60 MHz from scratch: 40,587 cells, 54.4 % utilisation, setup slack +0.20 ns (slow corner), hold slack +0.06 ns, 0 LVS /
-routing / antenna violations, gate-level tests 124/124, local Tiny Tapeout precheck 10/10. Open: 4 inputs of the SRAMs get a slower edge than the limit of the SRAM (worst 0.77 ns,
-limit 0.60 ns). **This version has not run on the FPGA board yet.**
+One text file per protocol, compiled for this chip with `python -m v3c FILE.v3 --target shared60` (in `tools/`). The guide is `docs/v3c.md`, programs for UART, SPI, I2C,
+CAN, SWD, JTAG, 1-Wire, PS/2, WS2812 and DHT22 are in `examples/`.
 
-Other versions: branch `backup-main-no-sram` (60 MHz, Ethernet, no SRAM, no guards and counters), branch `v3.1` (48 MHz, guards and counters, no Ethernet; all 45 protocol cards pass on
-the FPGA), branch `v3` (version 3), tag `v1`.
+## Reproduce in Linux
 
-Status of version 3: tests 85/85 in simulation, gate-level tests 83/83, clean local layout (22 Dec 2026): 41,401 cells, 55.7 % utilisation, setup slack +6.49 ns (slow corner), hold slack +0.11 ns at 48 MHz, 0 DRC / LVS / antenna violations. On the FPGA board (22 Dec 2026): all 25 protocols and the V3 cards pass.
+Install Python 3.11+, make, Icarus Verilog and its VPI utilities. Run from the repository root.
 
-Before: **version 2.1** (20 Dec 2026) (simulation and a clean local layout, see docs/flow_runs.md; no FPGA run yet): fast writes, read-back of programs
-and registers, reset synchroniser, side-set, autopull, and a bus check for CAN. Everything new is off after a reset.
-The RTL tests pass 49/49, including `test_random.py`: random programs compared with a Python model in every clock.
-Local harden of 2.1 on 20 Dec (8x4, 48 MHz): 29,298 standard cells, 40.3 % utilisation, setup slack +6.65 ns (slow corner),
-hold slack +0.10 ns, 0 DRC / LVS / antenna / slew / capacitance violations, gate-level tests 48/48.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r test/requirements.txt
+python tools/test_v3c.py
+python test/unit_frame/run_crc.py
+(cd test && make -B && python -m cocotb_tools.check_results results.xml)
+for f in 40 60; do
+  (cd fpga/sim && BOARD_MHZ=$f SAVE_WAVES="$PWD/../../captures/sim$f" make -B && python -m cocotb_tools.check_results results.xml) || exit 1
+done
+```
 
-Version 2.0, commit `29221e5` (two state machines, 64 private instructions each, 48 MHz, line unit with clock recovery,
-NRZI, bit stuffing and CRC). Verilator lint is clean and the RTL tests pass 35/35. Local harden on 20 Dec (8x4, 48 MHz):
-29,138 standard cells, 39.6 % utilisation, setup slack +2.87 ns (slow corner), hold slack +0.11 ns, 0 DRC / LVS / antenna / slew,
-gate-level tests 35/35. On the FPGA, all 25 protocol tests pass
-with the RTL before the last fix (bit timer restart after a transmission); the final RTL still has to run there.
+For a shorter run set `COCOTB_TEST_MODULES=test_shared,test_sram,test_v32` on the test make command. With the IHP PDK installed, export PDK_ROOT and add `SRAM=yes` for the functional foundry models. Review skipped and early-return cases in the log alongside the XML.
 
-Version 1 (git tag `v1`): first local harden on 16 Dec (8x4, 50 MHz) was clean: 14,337 standard cells, 17.9 % utilisation,
-setup slack +4.30 ns, hold slack +0.11 ns, 0 DRC / LVS / antenna, gate-level tests 10/10. See `docs/flow_runs.md`.
-The GitHub Actions precheck has not run yet.
+The FPGA setup adapts [Siddhartha's board project](https://github.com/Siddhartha-1234/FPGA_PIO_archichecture/tree/6592ae2). Older documents retained here describe upstream builds. Use this README and the linked experiment guides for the actual pinout, capabilities and results. The GDS workflow requires a manual start. No change to the original project is needed to try this experiment.

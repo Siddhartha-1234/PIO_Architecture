@@ -650,6 +650,276 @@
    "name": "shifter1_parallel",
    "mask": 3,
    "block": "shifter1"
+  },
+  {
+   "addr": 4096,
+   "name": "sm0_fraction",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4097,
+   "name": "sm1_fraction",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4098,
+   "name": "monitor_ctl",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4099,
+   "name": "monitor_pattern",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4100,
+   "name": "monitor_mask",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4101,
+   "name": "monitor_length",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4102,
+   "name": "monitor_poly_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4103,
+   "name": "monitor_poly_hi",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4104,
+   "name": "monitor_init_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4105,
+   "name": "monitor_init_hi",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4106,
+   "name": "monitor_residue_lo",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 4107,
+   "name": "monitor_residue_hi",
+   "mask": 65535,
+   "block": "v32"
+  },
+  {
+   "addr": 3328,
+   "name": "mc_control",
+   "mask": 16383,
+   "block": "shared60"
+  },
+  {
+   "addr": 3329,
+   "name": "mc_half",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3330,
+   "name": "mc_format",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3331,
+   "name": "mc_pins",
+   "mask": 511,
+   "block": "shared60"
+  },
+  {
+   "addr": 3332,
+   "name": "mc_status",
+   "mask": 0,
+   "block": "shared60"
+  },
+  {
+   "addr": 3333,
+   "name": "packet_control",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3334,
+   "name": "packet_source_words",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3335,
+   "name": "packet_prefix0",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3336,
+   "name": "packet_prefix1",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3337,
+   "name": "packet_prefix2",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 3338,
+   "name": "packet_prefix3",
+   "mask": 65535,
+   "block": "shared60"
+  },
+  {
+   "addr": 1536,
+   "name": "guard_select_0",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1537,
+   "name": "guard_select_1",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1538,
+   "name": "guard_select_2",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1539,
+   "name": "guard_select_3",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1540,
+   "name": "guard_select_4",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1541,
+   "name": "guard_select_5",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1542,
+   "name": "guard_select_6",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1543,
+   "name": "guard_select_7",
+   "mask": 127,
+   "block": "guard"
+  },
+  {
+   "addr": 1553,
+   "name": "guard_value_1",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1554,
+   "name": "guard_value_2",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1555,
+   "name": "guard_value_3",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1556,
+   "name": "guard_value_4",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1557,
+   "name": "guard_value_5",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1558,
+   "name": "guard_value_6",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1559,
+   "name": "guard_value_7",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1569,
+   "name": "guard_mask_1",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1570,
+   "name": "guard_mask_2",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1571,
+   "name": "guard_mask_3",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1572,
+   "name": "guard_mask_4",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1573,
+   "name": "guard_mask_5",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1574,
+   "name": "guard_mask_6",
+   "mask": 255,
+   "block": "guard"
+  },
+  {
+   "addr": 1575,
+   "name": "guard_mask_7",
+   "mask": 255,
+   "block": "guard"
   }
  ],
  "status": {
@@ -673,5 +943,18 @@
   "debug_sm1": 32785,
   "edges": 32786,
   "owners": 32787
+ },
+ "v32": {
+  "version": 50,
+  "clock_hz": 60000000,
+  "capability_index": 17,
+  "fraction_bit": 9,
+  "monitor_bit": 10,
+  "readonly": {
+   "crc_lo": 4108,
+   "crc_hi": 4109,
+   "status": 4110,
+   "bits": 4111
+  }
  }
 }

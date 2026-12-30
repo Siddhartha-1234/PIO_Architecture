@@ -24,7 +24,8 @@ from test_can_node import link
 from test_v21 import FastHost
 
 DATA, CLK = 0, 1
-US = 48
+from test import CLOCK_HZ
+US = CLOCK_HZ // 1_000_000
 ERR_STOP, ERR_ACK = 7, 9
 
 
