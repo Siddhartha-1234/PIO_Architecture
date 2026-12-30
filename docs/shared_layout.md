@@ -41,6 +41,7 @@ All 224 supply pins of the four SRAMs are on the right net, and every supply wir
 | `read_valid` looked up with the stored address, proof with Yosys | 704 of 704 points equal |
 | Gate-level tests on the netlist of this layout (LOCAL) | 144 of 144 pass, 4 of them check nothing. 3 were repeated: the local test script did not give them the folder `examples` at first. The two random tests need the Verilog and are left out, as on GitHub |
 | Protocol cards of the FPGA project at 60 MHz (SIM) | 38 of 38 pass; the Ethernet receive card does not apply |
+| FPGA build for the Basys 3 at 60 MHz (Vivado 2026.1, LOCAL) | timing met: setup +0.315 ns, hold +0.044 ns |
 | FPGA board | not run yet |
 
 **Test change:** the two random tests used to change the registers of the host at the falling clock edge. The chip changes them at the rising edge. With the new registers the old way gives false errors, so the tests now change them just after the rising edge. Old and new Verilog pass.
