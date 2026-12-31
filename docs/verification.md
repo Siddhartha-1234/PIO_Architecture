@@ -9,8 +9,8 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | Check | Result |
 |---|---|
 | Lint, Verilator `-Wall` | no message |
-| Tests through the pins of the chip, 60 MHz | **169 of 169 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
-| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 23 tests of compiler, datasheet and USB were written) |
+| Tests through the pins of the chip, 60 MHz | **173 of 173 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
+| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 27 tests of compiler, datasheet, USB and Ethernet were written) |
 | Random programs, settings and pins against a Python model, every register in every clock | equal: the two standard runs, and 12 more with other seeds (SIM) |
 | Formal proofs, `formal/run.sh` | 6 of 6 pass (31 Dec 2026). Event bank and pin owner for any length, timer for 40 clocks, queue route for 20 clocks |
 | Block tests, `test/unit_*/run.sh` | 8 of 8 pass (SIM, 31 Dec 2026) |
@@ -23,11 +23,12 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 
 | Check | Result |
 |---|---|
-| Wrong descriptions, `tools/test_v3c.py` | 259 of 259 refused with the expected message |
+| Wrong descriptions, `tools/test_v3c.py` | 260 of 260 refused with the expected message |
 | Damaged examples | 3,000 in each run of that test, 40,000 in one long run: no crash, and everything that was accepted passes the second checker |
 | Second checker, `tools/v3c/verify.py` | reads each finished image back without using code of the compiler, and checks pins, queues, rates and limits again |
 | From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, USB, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_usb.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
 | Parallel receiver, match with numbers, packing, replay, frame monitor, Manchester unit, line stream, counter and timer restart of an instruction | from the text to the pins (SIM): `test_units.py`, 13 tests. Ten errors were put into the compiler on purpose, one at a time: all ten were found |
+| Receiving Ethernet with a program | `test_ethernet.py`, 4 tests (SIM): frames of 64 to 1518 bytes, 9.6 us apart, from a sender with its own clock (100 ppm off, every edge up to 8 ns early or late) and a CRC from zlib; 40 short frames with the same edges and up to 1000 ppm; a start in the middle of a frame, a wrong bit, a full queue; sending and receiving at once. With 10 ns some frames are lost (33 of 40 came through). As a control, the same program with one clock more or less of waiting loses most frames already at 6 ns |
 | Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
 | The Ethernet and CRC-8 packets | the settings are the same as those of `test/packet_image.py`, which passed on the board |
 

@@ -146,6 +146,8 @@ def one(s, labels, ctx, no):
         if m[1] not in ("0", "1"):
             raise V3Error("E_ASM_04", f"side {m[1]}: a side value is 0 or 1", no)
         level, s = int(m[1]), s[:m.start()].strip()
+    if m := re.search(r"\b(guard|do)=\S+", s):
+        raise V3Error("E_ASM_05", f"{m[0]} belongs to the end of the line, behind the delay and the side value", no)
     if (level is not None) != bool(ctx.side):
         raise V3Error("E_ASM_04", "with side= every instruction needs 'side 0' or 'side 1', without it none may have one", no)
     raw = s.replace(",", " ").split()

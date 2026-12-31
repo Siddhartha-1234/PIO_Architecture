@@ -1,0 +1,47 @@
+# Ethernet at 10 Mbit/s in both directions at the same time: the packet sender sends, machine 0 receives (as in ethernet_receive.v3), and
+# machine 1 only makes the queue longer: RX0, TX1 and RX1 together hold 24 words. So up to 48 bytes with the CRC need no fast host.
+# One wire from TXP to RXD, and the chip hears itself: python runtime/ethernet_loop.py out/ethernet_loop.image.json --port COM18
+# 44 bytes are less than the 60 of a legal frame. With -D BYTES=60 the host has to read while the frame arrives.
+target shared60
+clock 60MHz
+let DATA = 16                       # bytes from the host, zeros follow
+let BYTES = 44
+pin TXP 8 out
+pin TXN 9 out
+pin RXD 15 in
+packet frame pin=TXP pin_n=TXN rate=10MHz bytes=BYTES data=DATA prefix=55555555555555D5 crc=32:0x04C11DB7:0xFFFFFFFF:inverted
+
+edge rise RXD rise
+edge any RXD both
+guard 1 event=rise
+guard 2 event=any
+program sm0 in=RXD jmp_pin=RXD autopush=16
+quiet:
+    mov x ~null
+wait_quiet:
+    jmp wait_quiet [4] guard=2:5
+hunt:
+    mov x ~null
+preamble:
+    nop [3] guard=1
+    jmp pin preamble
+    nop [4] guard=1:5
+bit:
+    in pins 1 [2] guard=2:5
+    jmp x-- bit [1]
+.error
+    mov y ~x
+    jmp !y hunt
+    in null 8
+    mov isr y
+    push
+    irq 0
+    jmp hunt
+.end
+
+route rx0 -> tx1
+program sm1
+    pull
+    mov isr osr
+    push
+.end

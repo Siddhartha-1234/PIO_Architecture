@@ -59,6 +59,7 @@ python runtime/run_image.py out/mine.image.json --port COM18 --push 0:A5C3 --rea
 | `uart_to_spi`, `bridge_loop` | a program, the queue route and a shifter together |
 | `spi_sideset` | SPI in two instructions |
 | `ethernet`, `packet_crc8` | the packet sender: a 10 Mbit/s Ethernet frame, and a packet of our own. No program |
+| `ethernet_receive`, `ethernet_loop` | receives 10 Mbit/s Ethernet with a program of 15 words, although the chip has no unit for it; and both directions at once |
 | `packet_then_flag`, `pulse_counter`, `sync_receive` | guards and counters: a program waits for the end of a packet, for a count, or receives 6 MHz with one instruction |
 | `tlc5947` | a LED driver with 24 x 12 bits |
 | `parallel_port`, `threshold`, `waveform` | 8 data pins with a foreign clock; an alarm with two limits; a pattern that repeats without the host |
@@ -116,7 +117,14 @@ A timer rate that is not a whole number of clocks uses the fraction of the timer
 - **One packet for each start (arm).** `loader.again()` sends the next one, `loader.packet_result()` says if it went out.
 - The queue holds 16 bytes. For more the host must bring a word every 16 bits. If it is late, the packet ends without a CRC and `ran_dry` is set.
   `NAME.done` means that the packet has ended, also in that case.
-- There is no receiver for packets, and no Ethernet link pulses.
+- The packet sender cannot receive. For Ethernet a program does it: `ethernet_receive.v3`. There are no link pulses, and no pulse at the end of a frame.
+
+**Receiving Ethernet.** `ethernet_receive.v3` waits for the edge in the middle of each bit with a guard, takes the level behind it, and looks away for 4 clocks, so that the edge between two
+bits does not count. A guard with a time limit finds the end of the frame. The queue gets the bytes with the CRC and then the number of bits, `loader.ethernet_frame()` checks both.
+Without a fast host a frame of 18 bytes fits, with the longer queue of `ethernet_loop.v3` 50 bytes. The program does not notice a full queue, but then the CRC or the length is wrong.
+For whole frames (64 to 1518 bytes) the host must read with the four-wire link (`1D`) while the frame arrives.
+Each edge may be 8 ns early or late. As far as we remember, the standard asks a receiver for about 13.5 ns, so do not count on long cables.
+If a program has to see the first bit of a packet from the same chip, start it with `loader.again(..., programs_first=True)`, as `runtime/ethernet_loop.py` does.
 
 **More pins at once.** The bits of the lowest pin are the lowest ones of each group. With `order=msb` the first group is the high end of the word. All pins must be
 inputs of the chip: 0 to 7, or 15 to 19.
@@ -245,7 +253,7 @@ Not checked: whether the program does what you mean, and the time of a path thro
 
 - The second set of watermarks (register `0C09`) and the breakpoints (`0500` to `0502`). Use the registers directly (`docs/v31.md`). `attention` covers the usual watermarks.
 - Receiving with a stream, and frames that start with a signal of the sequencer. The registers exist, but this chip has no sequencer.
-- The Ethernet receiver of `v31_eth60`, and the units that only older or larger versions of the chip have.
+- The Ethernet unit of `v31_eth60`, and the units that only older or larger versions of the chip have.
 
 ## Loading
 

@@ -1,0 +1,38 @@
+# Receives Ethernet frames at 10 Mbit/s. The chip has no Ethernet receiver: this program is one. A bit is 100 ns, that is 6 clocks.
+# Manchester code: every bit has an edge in its middle, and the level after this edge is the bit. Between two equal bits there is one more edge,
+# 3 clocks later. So: wait for an edge, take the level, look away for 4 clocks, wait again.
+# For each frame RX0 gets the bytes behind the start mark with the CRC (low byte of a word first, a missing last byte is 0), then one word with the
+# number of bits, and flag 0 is set. loader.ethernet_frame() turns the words into bytes and checks the CRC-32.
+# The queue holds 16 bytes and the line brings a word each 1.6 us: a host with the four-wire link keeps up, for others see ethernet_loop.v3.
+# RXD is the output of a line receiver that shows 0 while the line is quiet. Error code 7 is normal here: "no more edges" is the end of a frame.
+target shared60
+clock 60MHz
+pin RXD 15 in
+edge rise RXD rise
+edge any RXD both
+guard 1 event=rise
+guard 2 event=any
+
+program sm0 in=RXD jmp_pin=RXD autopush=16
+quiet:                              # do not start in the middle of a frame: no edge for 9 clocks leads to .error, with 0 bits
+    mov x ~null
+wait_quiet:
+    jmp wait_quiet [4] guard=2:5
+hunt:
+    mov x ~null                     # x counts the bits, down from 65535
+preamble:
+    nop [3] guard=1                 # 1010...: a rise is the middle of a 1
+    jmp pin preamble                # 4 clocks later: still high = a 0 follows. Low = another 1 follows, that is the end of the start mark
+    nop [4] guard=1:5               # the middle of this last 1
+bit:
+    in pins 1 [2] guard=2:5
+    jmp x-- bit [1]
+.error                              # no edge in time
+    mov y ~x
+    jmp !y hunt                     # only a link pulse, or the quiet line at the beginning
+    in null 8                       # fills the last word if the number of bytes is odd
+    mov isr y
+    push
+    irq 0
+    jmp hunt
+.end

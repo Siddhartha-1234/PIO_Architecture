@@ -15,7 +15,7 @@ It works like the PIO blocks of the RP2040: two small processors ("state machine
 |---|---|
 | FPGA board, 60 MHz | [45 of 45 test cards pass, with 28 different protocols](docs/board_results.md) |
 | Layout, precheck, gate-level tests | [all pass on GitHub](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52681283599) (commit `dd82e08`, the Verilog has not changed since) |
-| Tests through the pins of the chip | [169 of 169 pass](docs/verification.md) in simulation |
+| Tests through the pins of the chip | [173 of 173 pass](docs/verification.md) in simulation |
 | Silicon | none yet |
 
 ## Protocols nobody planned for
@@ -58,12 +58,17 @@ that a test here compiles this text, loads it into the simulated chip and checks
 | JTAG, SWD, PS/2 | yes | [jtag](examples/jtag.v3), [swd](examples/swd.v3), [ps2](examples/ps2.v3) | only Python versions of the programs |
 | 1-Wire | yes | [onewire](examples/onewire.v3) | no |
 | WS2812 LEDs | yes | [ws2812](examples/ws2812.v3) | yes |
-| 10 Mbit/s Ethernet frame, **send only** | yes, logic signals only | [ethernet](examples/ethernet.v3), one statement | yes |
+| Ethernet frame at 10 Mbit/s, sending | yes, logic signals only | [ethernet](examples/ethernet.v3), one statement | yes |
+| Ethernet frame at 10 Mbit/s, receiving | not tried yet | [ethernet_receive](examples/ethernet_receive.v3), a program of 15 words | yes, 64 to 1518 bytes |
 | Our own packet with CRC-8 | yes | [packet_crc8](examples/packet_crc8.v3), one statement | yes |
 | DALI, the bus for lamps: a request and its answer | the board test only receives a request | [dali](examples/dali.v3), one statement | yes |
 | HDLC, I3C, I2S, PDM, SENT, BiSS C, infrared and more | yes | no | no |
 
 [All 28 protocols, and what each test does and does not show](docs/board_results.md)
+
+**The best example of flexibility is receiving Ethernet.** The chip has no receiver for it: its own Manchester unit stops at 3.75 Mbit/s. After the layout was finished we wrote one as a
+program. A bit lasts 6 clocks, and two instructions take it, because a guard starts the first one exactly at the edge. It takes edges that are up to 8 ns early or late, as
+much as the Ethernet unit that an older version of this chip had in hardware.
 
 The compiler also has one statement each for useful things that are not a protocol: [an 8-bit parallel port](examples/parallel_port.v3), [an alarm with two limits](examples/threshold.v3),
 [a pattern that repeats without the host](examples/waveform.v3), [a CRC check on foreign wires](examples/frame_check.v3), [a watchdog that counts](examples/pulse_watch.v3).
@@ -83,7 +88,7 @@ PYTHONPATH=tools python3 -m v3c examples/uart.v3 -o captures
 # 2. See every SPI byte that loads it into the chip and sends 55 and A5
 python3 runtime/run_image.py captures/uart.image.json --dry-run --push 0:55,A5
 
-# 3. Give the compiler 259 wrong descriptions. It must refuse all of them
+# 3. Give the compiler 260 wrong descriptions. It must refuse all of them
 python3 tools/test_v3c.py
 ```
 
@@ -96,7 +101,7 @@ cd test
 make -B COCOTB_TEST_MODULES=test_examples && python -m cocotb_tools.check_results results.xml
 ```
 
-This takes about one minute. The whole suite is the same command without `COCOTB_TEST_MODULES=...` and takes about 25 minutes. More: [test/README.md](test/README.md).
+This takes about one minute. The whole suite is the same command without `COCOTB_TEST_MODULES=...` and takes about half an hour. More: [test/README.md](test/README.md).
 
 **On an FPGA board**: a Basys 3, an ESP32, five wires and [the bitstream that passed our tests](fpga/prebuilt). [Board guide](fpga/README.md).
 
@@ -147,7 +152,7 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 
 ## What it cannot do
 
-- **No Ethernet receiver**, and no link pulses. The chip only sends frames. An older version could receive, but does not have guards on every instruction (branch `v3.1-sram-reg`).
+- **No real Ethernet port.** The chip sends and receives frames as logic signals. It sends no link pulses and no pulse at the end of a frame, so a switch will not accept the line. The host must read a long frame while it arrives.
 - **No real device was connected in these tests.** The other side is always our own ESP32 program or our own model. If we misunderstood a protocol, both sides have the same mistake.
 - The FPGA has its own memory blocks. The IHP SRAMs are checked in simulation and in the layout only.
 - A state machine has 64 instructions, two 16-bit registers and no data memory. Protocols with large tables or long packets need the host.

@@ -20,7 +20,7 @@ has no UART, SPI or I2C block.
 - Blocks that work without a program, or together with one: two timers, two shifters, four logic tables, two match units, a deadline, two event counters,
   input filters, edge capture, a queue route from one state machine to the other, and a debugger (`docs/v3.md`, `docs/v31.md`).
 - A packet sender: a prefix of your choice, data from a queue, zeros up to a length and a CRC of 1 to 32 bits, Manchester coded on one or two pins. An Ethernet frame at
-  10 Mbit/s is one set of numbers for it (`docs/shared.md`). The chip has no Ethernet receiver and sends no link pulses.
+  10 Mbit/s is one set of numbers for it (`docs/shared.md`). A program can receive Ethernet frames (`examples/ethernet_receive.v3`). The chip sends no link pulses and no pulse at the end of a frame.
 - After a reset all of this is off, except the plain state machines.
 - Program memory: four IHP SRAMs of 64 x 16 bits, two for each state machine (instructions, guards). Two rules follow from it:
   - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written.

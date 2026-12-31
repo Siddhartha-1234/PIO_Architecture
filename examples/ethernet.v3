@@ -1,7 +1,7 @@
 # An Ethernet frame at 10 Mbit/s: no program, the packet sender does it. JC1 and JC2 are the + and - of the pair (digital test, no cable).
 # The host sends the first 14 to 16 bytes, the chip fills up to 60 and adds the CRC-32:
 #   python runtime/run_image.py out/ethernet.image.json --port COM18 --bytes 0:FFFFFFFFFFFF02000000000188B5A53C
-# This chip sends only. It has no Ethernet receiver and no link pulses.
+# There are no link pulses and no pulse at the end of a frame, so a real network device will not accept this line. Receiving: ethernet_receive.v3.
 target shared60
 clock 60MHz
 let DATA = 16                       # bytes from the host. The queue holds 16, for more the host must refill it in time

@@ -57,6 +57,6 @@ TX without turnaround accepts three or more clocks per half-bit. Receive and tur
 
 ## Demonstrations
 
-- Ethernet uses a software-provided prefix of seven 0x55 bytes and 0xD5, polynomial 0x04C11DB7, seed 0xFFFFFFFF and inverted 32-bit trailer. The FPGA example preloads 16 bytes and pads to 60. Three clocks per half give 10 Mbit/s. The 1,514-byte simulation uses deterministic quad SPI refills. The PC serial bridge cannot sustain that schedule.
+- Ethernet uses a software-provided prefix of seven 0x55 bytes and 0xD5, polynomial 0x04C11DB7, seed 0xFFFFFFFF and inverted 32-bit trailer. The FPGA example preloads 16 bytes and pads to 60. Three clocks per half give 10 Mbit/s. The 1,514-byte simulation uses deterministic quad SPI refills. The PC serial bridge cannot sustain that schedule. The receiver is a program: [ethernet_receive](../examples/ethernet_receive.v3).
 - The CRC-8 demo uses prefix 96 5A, polynomial 0x07, seed zero, no inversion and five clocks per half. The MSB-first check vector 123456789 yields 0xF4.
 - [TLC5947](../test/tlc5947_program.py) is a pure PIO program based on the [TI datasheet](https://www.ti.com/lit/ds/symlink/tlc5947.pdf). Register Y selects channels 23 down to 0. Each gets its index as a 12-bit value. X counts bits, JC1 carries data, JC2 clocks it and JC3 latches all 288 bits. The decoder checks ordering and a single latch. No LED driver was physically connected.

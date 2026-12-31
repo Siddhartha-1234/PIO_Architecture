@@ -8,6 +8,7 @@ coroutine, for the simulation. No transaction is longer than 64 bytes: the ESP32
 
 import json
 import os
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ABI = json.load(open(os.path.join(HERE, "..", "spec", "abi.yaml"), encoding="utf-8"))
@@ -177,13 +178,17 @@ def prepare(img, preload):
             raise LoadError("prepare", f"TX{q} took only {taken} of {len(words)} words")
 
 
-def start(img):
+def start(img, programs_first=False):
+    """programs_first: the programs already run when the units start. Without it they come one command later, over USB some milliseconds:
+    too late for a program that has to see the beginning of the packet."""
+    if programs_first:
+        yield [C["run"], img["run_mask"]]
     if version_v3(img):
         yield from control("arm", "start")
         s = yield from read_v3(ST["state"])
         if s & 3 != 3:
             raise LoadError("start", f"not armed (state {s:04X})")
-    if img["run_mask"]:
+    if img["run_mask"] and not programs_first:
         yield [C["run"], img["run_mask"]]
 
 
@@ -210,8 +215,16 @@ def manchester_result():
     return dict(bits=v & 255, wrong=bool(v & 0x100), busy=bool(v & 0x200), listening=bool(v & 0x400))
 
 
-def again(img, preload, tries=100):
-    """The next packet with the same settings: each arm sends one."""
+def ethernet_frame(words):
+    """One frame as ethernet_receive.v3 puts it into the queue: the bytes, two in a word, then the number of bits. good: the CRC-32 at the end is right."""
+    bits = words[-1] if words else 0
+    data = b"".join(w.to_bytes(2, "little") for w in words[:-1])[:bits // 8]
+    good = bits >= 40 and bits % 8 == 0 and len(words) == (bits + 15) // 16 + 1 and zlib.crc32(data[:-4]) == int.from_bytes(data[-4:], "little")
+    return dict(good=good, bits=bits, data=data)
+
+
+def again(img, preload, tries=100, programs_first=False):
+    """The next packet with the same settings: each arm sends one. Programs stand still in between and then go on where they were."""
     yield from control("disarm", "finish")
     for _ in range(tries):
         s = yield from read_v3(ST["state"])
@@ -219,9 +232,11 @@ def again(img, preload, tries=100):
             break
     else:
         raise LoadError("finish", "the last packet did not end")
+    if img["run_mask"]:
+        yield [C["run"], 0]
     yield from control("commit", "configure")
     yield from prepare(img, preload)
-    yield from start(img)
+    yield from start(img, programs_first)
 
 
 def finish(img, tries=100):

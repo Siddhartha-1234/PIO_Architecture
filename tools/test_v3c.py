@@ -111,6 +111,7 @@ BAD60 = [                                                    # the same for what
     ("guard 1 event=1,2,3,4,5,6,7,8,9", "E_ALLOC_01", "all 8 places"),
     ("guard 1 event=e" + RUN.format("guard=2"), "E_GUARD", "undeclared guard row 2"), ("guard 1 event=e" + RUN.format("guard=1:consume"), "E_GUARD", "no sticky event"),
     ("guard 1 event=e" + RUN.format("guard=1:skip:fault"), "E_GUARD", "one of 'skip'"), ("guard 1 event=e" + RUN.format("guard=1:jump"), "E_GUARD", "one of 'skip'"),
+    ("guard 1 event=e" + RUN.format("guard=1 [3]"), "E_ASM_05", "behind the delay"),
     ("guard 1 event=e" + RUN.format("guard=1:2ms"), "E_TIME_02", "the most is 65535"), ("guard 1 event=e" + RUN.format("guard=1:0"), "E_TIME_01", "above 0"),
     ("guard 1 event=e\nprogram sm0\n" + "".join(f"nop guard=1:{n}\n" for n in range(1, 6)) + ".end", "E_ALLOC_01", "more than 4"),
     ("counter c up=e", "E_SYNTAX_03", "and end="), ("counter c end=5", "E_SYNTAX_03", "up= or down="), ("counter c up=e start=5 end=5", "E_VALUE_01", "not equal"),

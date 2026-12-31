@@ -106,7 +106,7 @@ counters, compare units, the end of a packet, IRQ flags; [list](v31.md#events)).
 While an instruction waits for its guard, nothing of it happens, not even its side-set. The guard is asked once. After that the instruction can
 wait for its own reasons (a queue, a pin) without asking again.
 
-The compiler supports rows, `skip`, `fault`, time limits and `consume`. The timer restart and the auxiliary counter need the word written by hand.
+In the text, `guard=` writes the row, the action, the time limit and `consume`, and `do=` the timer restart and the counter ([guards in a program](v3c.md)).
 
 ## Errors
 
@@ -158,6 +158,7 @@ With guard row 1:
 | `in pins 1 guard=1:consume` | `10204001` |
 | `set pins 1 guard=1:skip` | `1400E001` |
 | `set pins 1 guard=1:fault` | `1C00E001` |
+| `in pins 1 [2] guard=2:5` (at most 5 ticks) | `28004201` |
 
 A whole program is in the [datasheet](info.md) (UART in seven words).
 
