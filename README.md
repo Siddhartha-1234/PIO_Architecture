@@ -8,14 +8,14 @@ It works like the PIO blocks of the RP2040: two small processors ("state machine
 - **Guards.** Every instruction can wait for a combination of hardware events, such as "clock edge **and** select is low". It can give up after a time and report an error. A PIO
   program waits for one thing at a time, in an extra instruction, and without a time limit.
 - **The hard parts of real buses in hardware, but with free settings**: a bit clock that follows the sender, NRZI, bit stuffing, and a CRC with any polynomial up to 16 bits in
-  each state machine (up to 32 bits in the packet sender).
+  each state machine. One more CRC unit with up to 32 bits checks a frame while somebody else receives it, or serves the packet sender.
 - **Timers and shifters that work without a program**, with a direct path from one state machine to the other.
 
 | | State on 31 December 2026 |
 |---|---|
 | FPGA board, 60 MHz | [45 of 45 test cards pass, with 28 different protocols](docs/board_results.md) |
 | Layout, precheck, gate-level tests | [all pass on GitHub](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52681283599) (commit `dd82e08`, the Verilog has not changed since) |
-| Tests through the pins of the chip | [156 of 156 pass](docs/verification.md) in simulation |
+| Tests through the pins of the chip | [169 of 169 pass](docs/verification.md) in simulation |
 | Silicon | none yet |
 
 ## Protocols nobody planned for
@@ -60,9 +60,14 @@ that a test here compiles this text, loads it into the simulated chip and checks
 | WS2812 LEDs | yes | [ws2812](examples/ws2812.v3) | yes |
 | 10 Mbit/s Ethernet frame, **send only** | yes, logic signals only | [ethernet](examples/ethernet.v3), one statement | yes |
 | Our own packet with CRC-8 | yes | [packet_crc8](examples/packet_crc8.v3), one statement | yes |
-| HDLC, I3C, I2S, PDM, SENT, DALI, BiSS C, infrared and more | yes | no | no |
+| DALI, the bus for lamps: a request and its answer | the board test only receives a request | [dali](examples/dali.v3), one statement | yes |
+| HDLC, I3C, I2S, PDM, SENT, BiSS C, infrared and more | yes | no | no |
 
 [All 28 protocols, and what each test does and does not show](docs/board_results.md)
+
+The compiler also has one statement each for useful things that are not a protocol: [an 8-bit parallel port](examples/parallel_port.v3), [an alarm with two limits](examples/threshold.v3),
+[a pattern that repeats without the host](examples/waveform.v3), [a CRC check on foreign wires](examples/frame_check.v3), [a watchdog that counts](examples/pulse_watch.v3).
+These are tested in simulation, from the text to the pins.
 
 ## Try it in ten minutes
 
@@ -78,7 +83,7 @@ PYTHONPATH=tools python3 -m v3c examples/uart.v3 -o captures
 # 2. See every SPI byte that loads it into the chip and sends 55 and A5
 python3 runtime/run_image.py captures/uart.image.json --dry-run --push 0:55,A5
 
-# 3. Give the compiler 148 wrong descriptions. It must refuse all of them
+# 3. Give the compiler 259 wrong descriptions. It must refuse all of them
 python3 tools/test_v3c.py
 ```
 

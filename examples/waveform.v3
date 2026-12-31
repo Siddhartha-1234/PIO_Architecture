@@ -1,0 +1,11 @@
+# A pattern generator: up to 128 bits from the queue TX0, highest bit first, again and again without a gap and without the host.
+#   python runtime/run_image.py out/waveform.image.json --port COM18 --push 0:F0F0,AAAA
+target shared60
+clock 60MHz
+let RATE = 1MHz
+pin OUT 8 out
+replay tx0 forever
+
+program sm0 tick_rate=RATE out=OUT out_shift=left autopull=16
+    out pins 1
+.end

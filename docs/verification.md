@@ -9,8 +9,8 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | Check | Result |
 |---|---|
 | Lint, Verilator `-Wall` | no message |
-| Tests through the pins of the chip, 60 MHz | **156 of 156 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
-| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 10 tests of compiler, datasheet and USB were written) |
+| Tests through the pins of the chip, 60 MHz | **169 of 169 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
+| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 23 tests of compiler, datasheet and USB were written) |
 | Random programs, settings and pins against a Python model, every register in every clock | equal: the two standard runs, and 12 more with other seeds (SIM) |
 | Formal proofs, `formal/run.sh` | 6 of 6 pass (31 Dec 2026). Event bank and pin owner for any length, timer for 40 clocks, queue route for 20 clocks |
 | Block tests, `test/unit_*/run.sh` | 8 of 8 pass (SIM, 31 Dec 2026) |
@@ -23,10 +23,11 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 
 | Check | Result |
 |---|---|
-| Wrong descriptions, `tools/test_v3c.py` | 148 of 148 refused with the expected message |
+| Wrong descriptions, `tools/test_v3c.py` | 259 of 259 refused with the expected message |
 | Damaged examples | 3,000 in each run of that test, 40,000 in one long run: no crash, and everything that was accepted passes the second checker |
 | Second checker, `tools/v3c/verify.py` | reads each finished image back without using code of the compiler, and checks pins, queues, rates and limits again |
 | From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, USB, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_usb.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
+| Parallel receiver, match with numbers, packing, replay, frame monitor, Manchester unit, line stream, counter and timer restart of an instruction | from the text to the pins (SIM): `test_units.py`, 13 tests. Ten errors were put into the compiler on purpose, one at a time: all ten were found |
 | Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
 | The Ethernet and CRC-8 packets | the settings are the same as those of `test/packet_image.py`, which passed on the board |
 
@@ -64,6 +65,8 @@ the second one worked (SIM). DHT22 itself was not new to us: a card that only li
 - Planted bugs: 41 errors were put into version 3 on purpose, and all were found in the end (below). For the blocks added later this was not done.
 - The random tests do not cover the SPI command decoder. Directed tests do.
 - Settings written with command `02` cannot be read back.
+- During a replay the transmit queue takes no words, but the fast write command (`0C`) answers as if it had taken them, because it looks at the fill level only. The replay itself is not disturbed, and the status
+  byte is right. Found on 31 Dec 2026, not repaired: the Verilog stays as it was laid out.
 
 ## Use of AI
 

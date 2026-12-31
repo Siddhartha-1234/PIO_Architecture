@@ -6,6 +6,7 @@
     [6]                              6 ticks more: the instruction lasts 7
     [400ns]  [2us-1]  [400ns-jump]   the instruction lasts so long, less the ticks of its neighbours
     guard=1  guard=1:consume:20us    waits until row 1 is true, uses its events up, error 7 after 20 us. Also :skip and :fault
+    do=up  do=clear,restart:NAME     when the instruction is finished: moves the counter of this machine, starts timer NAME again
 """
 
 import re
@@ -25,10 +26,12 @@ ARGS = {                                                     # what may follow e
 
 class Context:
     """What an instruction needs to know about its program."""
-    def __init__(self, far=False, side=False, tick=Fraction(1), hz=1, jump=1, tolerance=Fraction(5, 100), pin=None, in_base=0, limit=None):
+    def __init__(self, far=False, side=False, tick=Fraction(1), hz=1, jump=1, tolerance=Fraction(5, 100), pin=None, in_base=0, limit=None,
+                 timer=None):
         self.far, self.side, self.tick, self.hz, self.jump, self.tolerance = far, side, tick, hz, jump, tolerance      # tick: in clocks
         self.pin, self.in_base = pin, in_base                # pin(name, line) -> number
         self.limit = limit                                   # limit(ticks, line) -> number of the time limit
+        self.timer = timer                                   # timer(name, line) -> number of a timer that can start again
         self.starts, self.times, self.slow = set(), [], []                       # (line, wanted s, real s); lines of taken jumps that cost one clock more
 
 
@@ -60,9 +63,12 @@ def assemble(lines, ctx, limit):
     words, where, ctx.starts = [], {}, {i[0] for i in items}
     for pc, no, s in items:
         try:
-            half, text = 0, s
-            if m := re.search(r"\s+guard=(\S+)$", s):
-                half, text = guard(m[1], ctx, no), s[:m.start()].strip()
+            text, parts = s, {}
+            while m := re.search(r"\s+(guard|do)=(\S+)$", text):
+                if m[1] in parts:
+                    raise V3Error("E_GUARD", f"{m[1]}= twice in one instruction", no)
+                parts[m[1]], text = (guard if m[1] == "guard" else actions)(m[2], ctx, no), text[:m.start()].strip()
+            half = sum(parts.values())
             got = one(text, labels, ctx, no)
             got[0] |= half << 16
         except ValueError as e:
@@ -94,6 +100,20 @@ def guard(text, ctx, no):
         else:
             raise V3Error("E_GUARD", f"guard={text}: after the row come 'consume' and one of 'skip', 'fault' or a time like 20us, separated by ':'", no)
     return row << 12 | (mode or 0) << 10 | limit << 6 | consume << 5
+
+
+def actions(text, ctx, no):
+    """up, down or clear, and restart:TIMER -> the lowest five bits of the upper half."""
+    count = start = None
+    for x in text.split(","):
+        what, _, name = x.partition(":")
+        if count is None and x in ("up", "down", "clear"):
+            count = {"up": 1, "down": 2, "clear": 3}[x]
+        elif start is None and what == "restart" and name:
+            start = 1 << 4 | ctx.timer(name, no) << 2
+        else:
+            raise V3Error("E_GUARD", f"do={text}: possible are one of 'up', 'down', 'clear', and 'restart:TIMER', separated by ','", no)
+    return (start or 0) | (count or 0)
 
 
 def delay(text, ctx, no):

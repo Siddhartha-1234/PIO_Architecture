@@ -1,0 +1,21 @@
+# Watches an SPI converter: a sample every 20 us. After three samples in a row of LIMIT or more, ALARM goes high for 10 us.
+# It comes again only after a sample below AGAIN, so noise around the limit gives one alarm.
+# The host must read RX0: a word that does not fit into the queue is not compared.
+target shared60
+clock 60MHz
+let LIMIT = 30000
+let AGAIN = 28000
+pin SCK 8 out
+pin CS 9 out
+pin ALARM 10 out
+pin MISO 15 in
+timer adc burst rate=5MHz bits=16 clk=SCK sel=CS lead=100ns hold=100ns trigger=deadline
+shift sample rx pin=MISO width=16 timer=adc queue=0
+deadline first=20us period=20us timer=adc
+match high queue=0 at_least=LIMIT count=3 rearm=AGAIN
+guard 1 event=high sticky
+
+program sm1 tick=1us set=ALARM
+    set pins 1 [10us] guard=1:consume
+    set pins 0
+.end

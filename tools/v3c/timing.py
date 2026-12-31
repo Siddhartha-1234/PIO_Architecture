@@ -36,7 +36,3 @@ def at_least(clk, most, what, line):
 def queue_time(depth, words_per_second):
     return depth / words_per_second
 
-
-def largest_service_gap(target, words_per_second, queues=1):
-    """How long the host may stay away before `queues` empty queues in a row are full, in seconds."""
-    return float(target["queue_depth"] * queues / words_per_second)

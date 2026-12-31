@@ -68,5 +68,13 @@
  "guard_events": 8,
  "guard_limits": 4,
  "counters": 2,
- "packet": true
+ "packet": true,
+ "guard_actions": true,
+ "numeric_matches": 1,
+ "parallel": true,
+ "packing": true,
+ "replay": true,
+ "monitor": true,
+ "manchester": true,
+ "stream": true
 }

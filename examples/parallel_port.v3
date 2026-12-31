@@ -1,0 +1,20 @@
+# An 8-bit parallel port, for example a converter with a data bus. The other side makes the clock WR and the select CS. No program.
+# Two bytes go into one word, the first one high. Bytes count only while CS is low; an incomplete word at the end of CS is dropped.
+# The host reads RX0. At most one byte every 4 clocks (15 MB/s) in bursts of 16 bytes; for longer ones the host has to read in time.
+target shared60
+clock 60MHz
+pin D0 0 in
+pin D1 1 in
+pin D2 2 in
+pin D3 3 in
+pin D4 4 in
+pin D5 5 in
+pin D6 6 in
+pin D7 7 in
+pin WR 15 in
+pin CS 16 in
+edge sample WR rise
+edge launch WR fall
+edge start CS fall
+edge stop CS rise
+shift port rx pin=D0 pins=8 width=16 timer=external queue=0

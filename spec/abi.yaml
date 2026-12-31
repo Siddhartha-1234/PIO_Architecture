@@ -980,6 +980,60 @@
    "name": "counter1_end",
    "mask": 65535,
    "block": "counter"
+  },
+  {
+   "addr": 2048,
+   "name": "compare0_mode",
+   "mask": 511,
+   "block": "compare"
+  },
+  {
+   "addr": 2049,
+   "name": "compare0_rearm",
+   "mask": 65535,
+   "block": "compare"
+  },
+  {
+   "addr": 3072,
+   "name": "route0_packing",
+   "mask": 1023,
+   "block": "route"
+  },
+  {
+   "addr": 3073,
+   "name": "route1_packing",
+   "mask": 1023,
+   "block": "route"
+  },
+  {
+   "addr": 3082,
+   "name": "replay_count",
+   "mask": 65535,
+   "block": "replay"
+  },
+  {
+   "addr": 3083,
+   "name": "replay_on",
+   "mask": 3,
+   "block": "replay"
+  },
+  {
+   "addr": 3840,
+   "name": "stream_control",
+   "mask": 8191,
+   "block": "stream"
+  },
+  {
+   "addr": 3841,
+   "name": "stream_bits",
+   "mask": 65535,
+   "block": "stream"
+  },
+  {
+   "addr": 3842,
+   "name": "stream_width",
+   "mask": 15,
+   "block": "stream"
   }
  ],
  "status": {
@@ -1004,7 +1058,10 @@
   "edges": 32786,
   "owners": 32787,
   "counter0": 33026,
-  "counter1": 33027
+  "counter1": 33027,
+  "sm0_count": 33040,
+  "sm1_count": 33041,
+  "more_events": 33042
  },
  "v32": {
   "version": 50,
@@ -1057,6 +1114,9 @@
   47,
   48,
   49,
+  54,
+  55,
+  56,
   60,
   63
  ],

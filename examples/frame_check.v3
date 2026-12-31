@@ -1,0 +1,21 @@
+# Listens to a synchronous link (clock, data) and checks the CRC of a frame while somebody else receives it.
+# After the pattern A5 5A come 8 data bytes and CRC-8. Then GOOD or BAD goes high. One frame for each start.
+target shared60
+clock 60MHz
+pin CLK 15 in
+pin DATA 16 in
+pin GOOD 9 out
+pin BAD 10 out
+monitor frame from=pins data=DATA clock=CLK edge=rise sync=A55A bits=64 crc=8:0x07:0
+guard 1 event=frame.done sticky
+guard 2 event=frame.error sticky
+
+program sm0 out=GOOD set=GOOD set_count=2
+    set pins 0
+    set x 1 guard=1:consume     # the frame has ended. 1 = GOOD
+    set x 2 guard=2:skip        # its CRC was wrong. 2 = BAD
+    mov osr x
+    out pins 2
+halt:
+    jmp halt
+.end

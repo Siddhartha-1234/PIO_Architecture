@@ -90,6 +90,10 @@ BAD = [
 HEAD60 = "target shared60\npin A 8 out\npin B 9 out\npin C 10 out\npin I 15 in\npin D 3 opendrain\nedge e I rise\n"
 PACK = "packet p pin=A rate=10MHz bytes=60 crc=32:0x04C11DB7:0xFFFFFFFF:inverted"
 RUN = "\nprogram sm0 set=C\nset pins 1 {}\n.end"
+PAR = "shift s rx pin=0 timer=t {}"
+MON = "monitor m from=pins data=D clock=I bits=8 crc=8:0x07:0"
+MAN = "manchester m tx pin=A rate=1MHz"
+STR = "stream s tx pin=A bit_rate=5MHz"
 BAD60 = [                                                    # the same for what only the shared60 chip has
     (PACK.replace("10MHz", "15MHz"), "E_TIME_03", "3 or more"), (PACK.replace("10MHz", "9MHz"), "E_TIME_03", "nearest legal rate 10 MHz"),
     (PACK.replace("bytes=60", "bytes=0"), "E_VALUE_01", "1 <= data <= bytes <= 8191"), (PACK.replace("bytes=60", "bytes=8192"), "E_VALUE_01", "8191"),
@@ -113,6 +117,48 @@ BAD60 = [                                                    # the same for what
     ("counter c up=e end=70000", "E_VALUE_01", "65535"), ("counter c up=e end=5 then=explode", "E_VALUE_02", "stop, reload, free"),
     ("counter c up=nix end=5", "E_ROUTE_02", "no event 'nix'"), ("counter a up=e end=5\ncounter b up=e end=5\ncounter c up=e end=5", "E_ALLOC_01", "all 2 are used"),
     ("timer t single time=1us trigger=zz.end", "E_ROUTE_02", "can start a timer"),
+    # more pins at once
+    ("timer t burst rate=1MHz bits=8\n" + PAR.format("pins=3"), "E_VALUE_01", "1, 2, 4 or 8 pins"), ("timer t burst rate=1MHz bits=8\n" + PAR.format("pins=8 width=12"), "E_VALUE_01", "a multiple"),
+    ("timer t burst rate=1MHz bits=3\n" + PAR.format("pins=4 width=16"), "E_TIME_04", "from 4 pins"), ("timer t burst rate=1MHz bits=8\nshift s tx pin=A pins=2 timer=t", "E_VALUE_01", "a receiver"),
+    ("timer t burst rate=1MHz bits=8\nshift s rx pin=5 pins=4 width=8 timer=t", "E_PIN_07", "pin 3 of the 4 data pins"),
+    ("timer t burst rate=1MHz bits=8\nshift s rx pin=17 pins=4 width=8 timer=t", "E_PIN_01", "no pin 20"),
+    ("timer t burst rate=10MHz bits=8\n" + PAR.format("pins=4 width=16") + "\nfilter 2 3", "E_TIME_07", "delays pin 2"),
+    # numbers
+    ("match m at_least=5 at_most=9", "E_SYNTAX_04", "one of at_least="), ("match m at_least=70000", "E_VALUE_01", "0 to 65535"), ("match m at_least=40000 signed", "E_VALUE_01", "-32768 to 32767"),
+    ("match m inside=9..5", "E_VALUE_01", "smaller one comes first"), ("match m inside=5", "E_VALUE_01", "like 100..200"), ("match m at_least=5..9", "E_VALUE_01", "need one number"),
+    ("match m at_least=5 count=16", "E_VALUE_01", "1 to 15 words"), ("match m at_least=5 rearm=6", "E_VALUE_01", "not above it"), ("match m at_most=5 rearm=5", "E_VALUE_01", "above it"),
+    ("match m inside=5..9 rearm=3", "E_VALUE_01", "rearm="), ("match m at_least=5 mask=3", "E_SYNTAX_04", "unknown option"), ("match m value=5 count=3", "E_SYNTAX_04", "unknown option"),
+    ("match m value=5 signed", "E_SYNTAX_01", "match with numbers"), ("match m at_least=5 queue=2", "E_VALUE_01", "queue is 0 or 1"), ("match m at_least=x", "E_VALUE_01", "not a number"),
+    ("match a at_least=5\nmatch b at_least=6", "E_ALLOC_01", "only 1 match unit"),
+    # queues
+    ("route rx0 -> tx1 pack unpack", "E_ROUTE_01", "possible routes"), ("route rx0 -> tx1 high_first", "E_ROUTE_01", "possible routes"), ("route rx0 -> tx1 unpack end=e", "E_ROUTE_01", "for pack end="),
+    ("route rx0 -> tx1\nroute rx0 -> tx1", "E_ROUTE_05", "twice"), ("route rx0 -> tx1 pack end=nix", "E_ROUTE_02", "no event 'nix'"),
+    ("replay rx0 passes=2", "E_VALUE_02", "tx0, tx1"), ("replay tx0", "E_SYNTAX_03", "passes="), ("replay tx0 forever passes=3", "E_SYNTAX_03", "passes="), ("replay tx0 passes=1", "E_VALUE_01", "2 to 256"),
+    ("replay tx0 passes=257", "E_VALUE_01", "2 to 256"), ("replay tx0 forever\nreplay tx0 passes=3", "E_ALLOC_02", "twice"), ("route rx0 -> tx1\nreplay tx1 forever", "E_ROUTE_04", "takes no words"),
+    # actions
+    ("timer t burst rate=1MHz bits=8" + RUN.format("do=restart:t"), "E_GUARD", "'single' or a 'pwm'"), (RUN.format("do=restart:t"), "E_ROUTE_02", "no timer 't'"),
+    (RUN.format("do=up,down"), "E_GUARD", "one of 'up'"), (RUN.format("do=jump"), "E_GUARD", "one of 'up'"), (RUN.format("do=up do=down"), "E_GUARD", "twice"), (RUN.format("do=restart"), "E_GUARD", "restart:TIMER"),
+    # frame monitor
+    (MON.replace(" bits=8", ""), "E_SYNTAX_03", "needs bits="), (MON.replace("from=pins", "from=tx0"), "E_VALUE_02", "sm0, sm1, pins"), (MON.replace("clock=I", "clock=D"), "E_PIN_04", "the same pin"),
+    (MON.replace("data=D", "data=A"), "E_PIN_07", "output-only"), (MON.replace(" clock=I", ""), "E_SYNTAX_03", "needs data=PIN and clock=PIN"), (MON.replace("bits=8", "bits=65530"), "E_VALUE_01", "1 to 65527"),
+    (MON + " sync=5", "E_VALUE_01", "1 or 2 bytes"), (MON + " edge=both", "E_VALUE_02", "rise, fall"), (MON.replace("from=pins", "from=sm0"), "E_SYNTAX_03", "take the bits of that state machine"),
+    ("monitor m from=sm0 bits=8 crc=8:7:0", "E_ROUTE_06", "no program or stream"), ("monitor m from=sm0 bits=8 crc=8:7:0" + RUN.format(""), "E_ROUTE_06", "gets no bits"),
+    (PACK + "\n" + MON, "E_ALLOC_01", "'p' uses it"), (MON + "\n" + MON.replace("monitor m", "monitor n"), "E_ALLOC_01", "'m' uses it"),
+    # Manchester unit
+    (MAN.replace(" rate=1MHz", ""), "E_SYNTAX_03", "needs rate="), (MAN.replace("1MHz", "11MHz"), "E_TIME_03", "off"), (MAN.replace("1MHz", "15MHz"), "E_TIME_03", "needs 3"),
+    ("manchester m rx pin=I rate=5MHz", "E_TIME_03", "receiving 8 (at most 3.75"), (MAN + " reply=A", "E_PIN_07", "output-only"), (MAN + " width=17", "E_VALUE_01", "width 1 to 16"), (MAN + " bits=256", "E_VALUE_01", "bits 0 to 255"),
+    (MAN + " silence=16", "E_VALUE_01", "silence 0 to 15"), (MAN + " first=0", "E_SYNTAX_04", "belong to the reply"), (MAN.replace("tx", "tx start_bit") + " reply=I first=0", "E_VALUE_01", "a start bit is a 1"),
+    (MAN.replace("m tx", "m rx") + " reply=I", "E_SYNTAX_04", "reply= is for tx"), (MAN + " reply=I window=1/3", "E_VALUE_02", "1/4, 3/8"), (MAN.replace("m tx", "m both"), "E_VALUE_02", "tx, rx"),
+    (MAN + "\n" + PACK.replace("pin=A", "pin=B"), "E_ALLOC_01", "'p' uses it"), (MAN + RUN.format("").replace("set=C\n", "set=C\npull\n"), "E_ROUTE_04", "TX0 out already used by m"),
+    # line stream
+    (STR.replace("s tx", "s rx"), "E_TARGET_03", "can only send"), (STR.replace("5MHz", "30MHz"), "E_TIME_03", "3 clocks"), (STR.replace(" bit_rate=5MHz", ""), "E_SYNTAX_03", "needs bit_rate="),
+    (STR + " crc=32:1:0", "E_SYNTAX_03", "1 to 16"), (STR + " width=17", "E_VALUE_01", "1 to 16 bits"), (STR + " bits=65536", "E_VALUE_01", "0 to 65535"), (STR + " stuff=foo", "E_VALUE_02", "stuff"),
+    (STR.replace("pin=A", "pin=D"), "E_PIN_05", "open-drain"), (STR.replace("pin=A", "pin=4"), "E_PIN_05", "is an input until"), (STR.replace("s tx", "s tx diff").replace("pin=A", "pin=14"), "E_PIN_02", "pin 15"),
+    (STR + "\n" + STR.replace("stream s", "stream t").replace("pin=A", "pin=B"), "E_ALLOC_01", "one line stream"), (STR + "\nprogram sm0 line=I bit_rate=1MHz\nwait bit\n.end", "E_ALLOC_01", "belong to the stream 's'"),
+    (STR + "\nprogram sm0\nin line 8\n.end", "E_ALLOC_01", "'in line 8'"), (STR + "\nprogram sm1 set=A\nset pins 1\n.end", "E_PIN_04", "pin 8 already used by data of s"),
+    (STR + "\n" + MAN.replace("pin=A", "pin=B") + " queue=1\nguard 1 event=s.done", "E_ROUTE_02", "cannot tell them apart"),
+    # a pin that nobody has named
+    ("program sm0\nout pins 1\n.end", "E_PIN_08", "has no out="), ("program sm0\nset pindirs 1\n.end", "E_PIN_08", "has no set="), ("program sm0 set=C\nmov pins x\n.end", "E_PIN_08", "has no out="),
 ]
 
 
@@ -152,7 +198,7 @@ def loading():
     import run_image
     for path in sorted(glob.glob(os.path.join(EX, "*.v3"))):
         with open(path, encoding="utf-8") as f:
-            own = re.search(r"^(packet|counter|guard)\b", f.read(), re.M)
+            own = re.search(r"^(packet|counter|guard|monitor|manchester|stream|replay|match .*(at_least|at_most|inside|outside)=|shift .*pins=)", f.read(), re.M)
         for chip in ("shared60",) if own or re.search("shared60|v32", path) else ("v31_eth60", "shared60") if "sideset" not in path else ("v21", "v31_eth60"):
             img = build(path, chip)
             with contextlib.redirect_stdout(io.StringIO()):
@@ -218,7 +264,8 @@ def main():
             n += 1
             continue
         raise AssertionError(f"accepted: {text!r}")
-    for text in (PACK, "guard 1 event=e", "counter c up=e end=5"):       # no other chip takes them
+    for text in (PACK, "guard 1 event=e", "counter c up=e end=5", MON, MAN, STR, "replay tx0 forever", "match m at_least=5", "route rx0 -> tx1 pack",
+                 "timer t burst rate=1MHz bits=8\n" + PAR.format("pins=8"), RUN.format("do=up")):       # no other chip takes them
         for chip in ("v3_compact", "v31_eth60", "v32_eth60"):
             try:
                 compile_text(HEAD60 + text, chip)
@@ -300,6 +347,37 @@ def shared():
         assert not verify.problems(img)
         seen += bool(verify.problems({**img, "v3": [[a, bad if a == addr else v] for a, v in img["v3"]]}))
     assert seen == len(hits) + 5, seen
+    units()
+
+
+def units():
+    """The registers of the protocol units, and damage in them."""
+    from v3c.units import residue
+    assert (residue(32, 0x04C11DB7, True), residue(16, 0x1021, True), residue(8, 7, False)) == (0xC704DD7B, 0x1D0F, 0), "known constants of CRC-32 and CRC-16"
+    get = lambda name, chip=None: build(os.path.join(EX, name + ".v3"), chip)
+    im = compile_text(HEAD60 + MAN.replace("tx", "tx start_bit") + " idle=1 one=fall order=lsb width=16 bits=20 silence=2 queue=1 reply=I window=1/8")
+    assert [im.regs[0xD00 + i] for i in range(4)] == [1 | 1 << 1 | 1 << 2 | 1 << 4 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 10 | 2 << 12, 30, 15 | 2 << 4 | 20 << 8, 8 | 8 << 5], im.regs
+    im = compile_text(HEAD60 + STR.replace("tx", "tx diff nrzi sm=1") + " queue=1 width=8 bits=40 order=lsb crc=8:7:255:inverted stuff=usb")
+    assert [im.regs[0xF00 + i] for i in range(3)] == [1 | 1 << 1 | 1 << 3 | 7 << 5 | 7 << 8, 40, 8] and not im.programs and im.run_mask == 0, im.regs
+    assert dict(im.settings[1]) == {9: 12, 10: 6, 11: 8 | 1 << 7 | 1 << 8 | 1 << 10, 12: 0x700, 13: 0xFF00, 14: residue(8, 7, True) << 8}, im.settings
+    im = compile_text(HEAD60 + "match b value=3\nmatch a inside=-5..5 signed queue=1 count=2\nreplay tx1 passes=5\nreplay tx0 forever")
+    assert [im.regs[a] for a in (0x400, 0x401, 0x402, 0x800, 0x404, 0xC0A, 0xC0B)] == [0xFFFB, 5, 3, 1 | 1 << 1 | 2 << 2 | 2 << 4, 3, 4 << 8, 3], im.regs
+    im = compile_text(HEAD60 + "timer t pwm high=1us low=1us\ntimer u single time=1us\nguard 1 event=e\nprogram sm0\nnop do=up\nnop [3] do=restart:u,down guard=1\nldi x 5 do=clear\n.end")
+    assert [w >> 16 for w in im.programs[0]] == [1, 0x1000 | 1 << 4 | 1 << 2 | 2, 3, 0], im.programs
+    hits = (("dali", 0xD00, 0x2CF), ("dali", 0xD00, 0xCE), ("dali", 0xD01, 7), ("dali", 0xD03, 0x1A8), ("nrzi_frame", 0xF00, 0x1F71), ("nrzi_frame", 0xF00, 0x0F75), ("nrzi_frame", 0xF00, 0x0F73),
+            ("nrzi_frame", 0xF00, 0xF70), ("frame_check", 0x1002, 0x1108), ("frame_check", 0x1002, 0x132B), ("frame_check", 0x1005, 0), ("frame_check", 0x1004, 0), ("frame_check", 0x1002, 0x312B),
+            ("threshold", 0x800, 0x139), ("threshold", 0x402, 0), ("parallel_port", 0x202, 1), ("parallel_port", 0x201, 12), ("parallel_port", 0x200, 1), ("pulse_watch", 0x100, 1), ("pulse_watch", 0x100, 4))
+    for name, addr, bad in hits:
+        img = get(name)
+        assert not verify.problems(img) and any(a == addr for a, _ in img["v3"])
+        assert verify.problems({**img, "v3": [[a, bad if a == addr else v] for a, v in img["v3"]]}), (name, hex(addr), hex(bad))
+    img = pack.pack(compile_text(HEAD60 + "route rx0 -> tx1 pack\nprogram sm0 in=I\nin pins 8\npush\n.end\nprogram sm1 out=A\npull\nout pins 1\n.end"), "", "x")
+    assert not verify.problems(img)
+    for extra in ([0xC0B, 2], [0xC01, 1], [0xD00, 0]):
+        assert bool(verify.problems({**img, "v3": img["v3"] + [extra]})) == bool(extra[1]), extra
+    for addr, bad in ((0xC00, 3), (0xC00, 9), (1, 0)):
+        assert verify.problems({**img, "v3": [[a, bad if a == addr else v] for a, v in img["v3"]]}), hex(addr)
+    print(f"protocol units: registers right, {len(hits) + 5} kinds of damage noticed")
 
 
 if __name__ == "__main__":

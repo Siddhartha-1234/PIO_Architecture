@@ -197,6 +197,19 @@ def packet_result():
     return dict(sent=flags & 3 == 3 and not unit & 0x300, busy=bool(unit & 0x200), ran_dry=bool(unit & 0x100), bits=bits, crc_state=hi << 16 | lo)
 
 
+def monitor_result():
+    """What the frame monitor has seen: ok only after a whole frame with the right CRC."""
+    flags = yield from read_v3(ABI["packet_status"]["flags"])
+    bits = yield from read_v3(ABI["packet_status"]["bits"])
+    return dict(ok=flags & 6 == 2, synced=bool(flags & 1), done=bool(flags & 2), wrong=bool(flags & 4), bits=bits)
+
+
+def manchester_result():
+    """The last frame of the Manchester unit, or the running one."""
+    v = yield from read_v3(ABI["packet_status"]["unit"])
+    return dict(bits=v & 255, wrong=bool(v & 0x100), busy=bool(v & 0x200), listening=bool(v & 0x400))
+
+
 def again(img, preload, tries=100):
     """The next packet with the same settings: each arm sends one."""
     yield from control("disarm", "finish")

@@ -1,0 +1,7 @@
+# A frame of 48 bits with NRZI, bit stuffing after five ones, and CRC-16, 5 Mbit/s (at most 20): the line unit does it all, the state machines are free.
+#   python runtime/run_image.py out/nrzi_frame.image.json --port COM18 --push 0:FFFF,8001,55AA
+target shared60
+clock 60MHz
+let RATE = 5MHz
+pin LINE 8 out
+stream frame tx sm=0 pin=LINE bit_rate=RATE width=16 bits=48 order=msb queue=0 stuff=hdlc crc=16:0x1021:0xFFFF nrzi

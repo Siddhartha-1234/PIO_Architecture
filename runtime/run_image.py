@@ -102,6 +102,12 @@ def main():
         for i in (0, 1):
             if not o.dry_run and any(a == 0x900 + 8 * i for a, _ in img["v3"]):
                 print(f"counter {i}:", loader.run_sync(loader.read_v3(loader.ST[f"counter{i}"]), xfer))
+            if not o.dry_run and any(w >> 16 & 3 for w in img["programs"].get(str(i), [])):
+                print(f"sm{i} counted:", loader.run_sync(loader.read_v3(loader.ST[f"sm{i}_count"]), xfer))
+        if not packet and not o.dry_run and any(a == 0x1002 and v for a, v in img["v3"]):
+            print("monitor:", loader.run_sync(loader.monitor_result(), xfer))
+        if not packet and not o.dry_run and any(a == 0x0D00 and v for a, v in img["v3"]):
+            print("manchester:", loader.run_sync(loader.manchester_result(), xfer))
         end = loader.run_sync(loader.finish(img), xfer)
         print("state at the end:", {k: v for k, v in end.items() if v and not k.startswith("reg")})
     except loader.LoadError as e:

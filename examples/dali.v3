@@ -1,0 +1,9 @@
+# DALI, the bus for lamps: a start bit, 16 bits, Manchester code with 1200 bit/s, idle high. Then it listens for the answer of 8 bits. No program.
+# The host writes two bytes (address, command) into TX0 and reads the answer from RX0. The bus needs its usual level converter.
+# If no lamp answers, a new start (arm) is needed before the next frame.
+target shared60
+clock 60MHz
+let RATE = 1200baud
+pin TX 8 out
+pin RX 15 in
+manchester bus tx start_bit pin=TX rate=RATE width=8 order=msb one=rise idle=1 silence=3 queue=0 reply=RX rx_queue=0

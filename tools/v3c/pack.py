@@ -35,6 +35,8 @@ def listing(img):
         out += ["", f"program sm{sm}:"]
         out += [f"  {pc:2}  {w:04X}   line {img['source_map'].get(f'sm{sm}:{pc}', '-')}" for pc, w in enumerate(words)]
         out += [f"  setting {s:2} = {v:04X}" for s, v in img["settings"][sm]]
+    for sm in img["settings"].keys() - img["programs"].keys():
+        out += ["", f"sm{sm} without a program:"] + [f"  setting {s:2} = {v:04X}" for s, v in img["settings"][sm]]
     if img["v3"]:
         out += ["", "V3 settings:"] + [f"  {a:04X} = {v:04X}   {BY_ADDR[a]['name']}" for a, v in img["v3"]]
     return "\n".join(out) + "\n"

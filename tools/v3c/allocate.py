@@ -9,9 +9,11 @@ from .assemble import Context, a as enc, assemble
 from .errors import V3Error
 from .ir import ABI, Image, target
 from .parser import clocks, frequency, integer, parse, quantity
+from .units import Units
 
 ORDER = ("clock", "pin", "edge", "timer", "shift", "route", "lut", "match", "deadline", "filter", "attention", "reverse", "loss",
-         "packet", "counter", "guard", "program")
+         "packet", "monitor", "manchester", "stream", "replay", "counter", "guard", "program")
+COMPARE = {"at_least": 0, "at_most": 1, "inside": 2, "outside": 3}      # a match with numbers
 
 
 def compile_text(text, chip=None, defs=None):
@@ -23,6 +25,7 @@ def compile_text(text, chip=None, defs=None):
         raise V3Error("E_TARGET_01", f"{f'no target {chip!r}: ' if chip else ''}one line 'target shared60' is needed (see targets/)",
                       names[-1]["line"] if names else None)
     b = Builder(target(chip))
+    stmts.sort(key=lambda s: not s["opts"].keys() & COMPARE.keys())      # only the first match unit can compare numbers
     for kind in ORDER:
         for s in stmts:
             if s["kind"] == kind:
@@ -31,12 +34,16 @@ def compile_text(text, chip=None, defs=None):
     return b.im
 
 
-class Builder:
+class Builder(Units):
     def __init__(self, tgt):
         self.t, self.hz = tgt, tgt["clock_hz"]
         self.im = Image(tgt)
         self.timers, self.shifters, self.edges, self.luts, self.matches = {}, {}, {}, {}, {}
-        self.packets, self.counters = {}, {}
+        self.packets, self.counters, self.monitors, self.manchesters, self.streams = {}, {}, {}, {}, {}
+        self.leased = {}                                     # state machine -> (name, settings, pins) of the stream that uses its line unit
+        self.replays = {}                                    # queue -> passes that follow the first one, 0 = for ever
+        self.tapped = {}                                     # state machine -> monitor that reads its CRC bits
+        self.per_word = 1                                    # words that leave a route for each word that goes in
         self.selected, self.limits, self.pulsed = [], [], set()   # guards: events in use, time limits, rows with a sticky event
         self.info = {}                                       # timer name -> what is known about its bursts
         self.outs = {}                                       # "pin 8" -> who drives it
@@ -91,6 +98,8 @@ class Builder:
         return table[word]
 
     def input_no(self, n, what, line):
+        if n > 19:
+            raise V3Error("E_PIN_01", f"there is no pin {n}, requested as {what}", line)
         if n not in self.t["inputs"]:
             raise V3Error("E_PIN_07", f"pin {n} is output-only, requested as {what}", line)
         return self.t["inputs"].index(n)
@@ -100,6 +109,11 @@ class Builder:
         if n not in (None, 0, 1):
             raise V3Error("E_VALUE_01", "irq is 0 or 1", line)
         return 0 if n is None else 1 << n
+
+    def has(self, key, what, line):
+        if not self.t.get(key):
+            raise V3Error("E_TARGET_03", f"{self.t['name']} has no {what}, use shared60", line)
+        self.used = True
 
     def options(self, o, allowed, line):
         for k in o:
@@ -144,7 +158,8 @@ class Builder:
         if name in ("never", "ready", "deadline", "other_done"):
             return ABI["triggers"][name]
         first, _, part = name.partition(".")
-        if part and first in (self.packets if part == "done" else self.counters if part == "end" else ()):
+        if part and first in {"done": {**self.packets, **self.manchesters, **self.streams, **self.monitors}, "end": self.counters,
+                              "sync": self.monitors, "error": self.monitors}.get(part, ()):
             return self.event(name, line)[0] - 32            # triggers 16 to 31 are the events 48 to 63
         raise V3Error("E_ROUTE_02", f"nothing called '{name}' can start a timer", line)
 
@@ -193,8 +208,8 @@ class Builder:
         self.later.append(lambda: self.im.put(f"timer{t}_trigger", self.trigger(trig, line), line))
 
     def do_shift(self, s, args, o, line):
-        self.options(o, ("pin", "width", "timer", "queue", "order", "idle"), line)
-        name = args[0]
+        self.options(o, ("pin", "pins", "width", "timer", "queue", "order", "idle"), line)
+        name, lanes = args[0], self.number(o, "pins", 1, line)
         i = self.block(self.shifters, name, self.t["shifters"], "shifter", line)
         role = self.choice(args[1], {"tx": 1, "rx": 2}, "a shifter", line)
         width, queue, src = self.number(o, "width", 8, line), self.number(o, "queue", 1, line), o.get("timer")
@@ -202,6 +217,8 @@ class Builder:
             raise V3Error("E_VALUE_01", f"width {width}: this chip shifts 1 to {self.t['shifter_width']} bits", line)
         if queue not in (0, 1):
             raise V3Error("E_VALUE_01", "queue is 0 or 1", line)
+        if lanes not in (1, 2, 4, 8) or lanes > 1 and role != 2 or width % lanes:
+            raise V3Error("E_VALUE_01", f"pins={lanes} width={width}: a receiver takes 1, 2, 4 or 8 pins at once, and the width is a multiple", line)
         if src == "external":
             clk = 2
             if [self.edges.get(k) for k in ("sample", "launch", "start")] != [0, 1, 2]:
@@ -211,8 +228,9 @@ class Builder:
             clk = inf["index"]
             if inf["mode"] != 1:
                 raise V3Error("E_ROUTE_03", f"timer '{src}' makes no bursts", line)
-            if inf["bits"] % width:
-                raise V3Error("E_TIME_04", f"{inf['bits']} clock pulses per burst are not a whole number of {width}-bit words", line)
+            if inf["bits"] * lanes % width:
+                raise V3Error("E_TIME_04", f"{inf['bits']} clock pulses per burst are not a whole number of {width}-bit words"
+                                           + (f" from {lanes} pins" if lanes > 1 else ""), line)
         else:
             raise V3Error("E_ROUTE_02", f"shifter '{name}' needs timer=<name of a timer> or timer=external", line)
         if "pin" not in o:
@@ -224,18 +242,35 @@ class Builder:
         values = dict(role=role, width=width, pin=pin, clock=clk, queue=queue, order=order | od << 1 | (self.number(o, "idle", 0, line) & 1) << 2)
         for k, v in values.items():
             self.im.put(f"shifter{i}_{k}", v, line)
-        self.info[name] = dict(role=role, width=width, queue=queue, timer=src, pin=pin)
+        if lanes > 1:
+            self.has("parallel", "receiver for more than one pin at once", line)
+            for n in range(pin, pin + lanes):
+                self.input_no(n, f"pin {n - pin} of the {lanes} data pins of {name}", line)
+            self.im.put(f"shifter{i}_parallel", {2: 1, 4: 2, 8: 3}[lanes], line)
+        self.info[name] = dict(role=role, width=width, queue=queue, timer=src, pin=pin, lanes=lanes)
 
     def do_route(self, s, args, o, line):
-        way = {("rx0", "->", "tx1"): 1, ("rx1", "->", "tx0"): 2}.get(tuple(x.lower() for x in args))
-        if way is None:
-            raise V3Error("E_ROUTE_01", "possible routes: rx0 -> tx1, rx1 -> tx0", line)
+        """route rx0 -> tx1 [pack/unpack [high_first] [end=event]]"""
+        self.options(o, ("end",), line)
+        way = {("rx0", "->", "tx1"): 1, ("rx1", "->", "tx0"): 2}.get(tuple(x.lower() for x in args[:3]))
+        flags = sorted(args[3:])
+        if way is None or flags not in ([], ["pack"], ["unpack"], ["high_first", "pack"], ["high_first", "unpack"]) or "end" in o and "pack" not in flags:
+            raise V3Error("E_ROUTE_01", "possible routes: rx0 -> tx1, rx1 -> tx0, then 'pack' (two bytes into one word) "
+                                         "or 'unpack', with 'high_first', and for pack end=EVENT", line)
         if not self.t["route"]:
             raise V3Error("E_TARGET_03", "this chip has no queue route", line)
-        if self.im.regs.get(1, way) != way:
-            raise V3Error("E_ROUTE_05", "routes in both directions would make a loop", line)
+        if 1 in self.im.regs:
+            raise V3Error("E_ROUTE_05", "routes in both directions would make a loop" if self.im.regs[1] != way else "this route is declared twice", line)
         self.used = True
         self.im.put("route", way, line)
+        if flags:
+            self.has("packing", "packing in a route", line)
+            pack = "pack" in flags
+            self.per_word = Fraction(1, 2) if pack else 2
+            value = (1 if pack else 2) | ("high_first" in flags) << 2
+            if pack and "end" not in o:
+                self.im.report.append("route: an odd last byte waits in the chip until the next one comes. end=EVENT sends it alone")
+            self.later.append(lambda: self.im.put(f"route{way - 1}_packing", value | (self.event(o["end"], line)[0] if "end" in o else 0) << 4, line))
         self.claim(self.queue, f"{args[0].upper()} out", "the route", "E_ROUTE_04", line)
         self.claim(self.queue, f"{args[2].upper()} in", "the route", "E_ROUTE_04", line)
 
@@ -261,10 +296,50 @@ class Builder:
 
     def do_match(self, s, args, o, line):
         i = self.block(self.matches, args[0], self.t["matches"], "match unit", line)
-        self.options(o, ("queue", "value", "mask", "irq"), line)
+        if o.keys() & COMPARE.keys():
+            return self.compare(i, args, o, line)
+        if args[1:]:
+            raise V3Error("E_SYNTAX_01", f"'{args[1]}' belongs to a match with numbers: at_least=, at_most=, inside= or outside=", line)
+        self.options(o, ("queue", "value", "mask", "irq", *COMPARE), line)
         self.im.put(f"match{i}_value", self.number(o, "value", 0, line), line)
         self.im.put(f"match{i}_mask", self.number(o, "mask", 0xFFFF, line), line)
         self.im.put(f"match{i}_ctl", self.number(o, "queue", 0, line) & 1 | 2 | self.irq(o, line) << 2, line)
+
+    def compare(self, i, args, o, line):
+        """match NAME at_least=n / at_most=n / inside=a..b / outside=a..b [signed] [count=] [rearm=]"""
+        self.options(o, ("queue", "irq", "count", "rearm", *COMPARE), line)
+        self.has("numeric_matches", "match unit for numbers", line)
+        if i >= self.t["numeric_matches"]:
+            raise V3Error("E_ALLOC_01", f"match '{args[0]}': only {self.t['numeric_matches']} match unit of this chip can compare numbers", line)
+        how = [k for k in COMPARE if k in o]
+        if len(how) != 1 or args[1:] not in ([], ["signed"]):
+            raise V3Error("E_SYNTAX_04", f"a match with numbers has one of {', '.join(f'{k}=' for k in COMPARE)}, and may have 'signed'", line)
+        least, most = (-0x8000, 0x7FFF) if args[1:] else (0, 0xFFFF)
+        (how,), ends = how, o[how[0]].split("..")
+        if len(ends) != (1 if COMPARE[how] < 2 else 2):
+            raise V3Error("E_VALUE_01", f"{how}={o[how]}: at_least= and at_most= need one number, inside= and outside= two, like 100..200", line)
+        ends = [integer(x, line) for x in ends]
+        times, again = self.number(o, "count", 1, line), self.number(o, "rearm", None, line)
+        if not all(least <= x <= most for x in ends + [again] * (again is not None)) or ends != sorted(ends):
+            raise V3Error("E_VALUE_01", f"the numbers are {least} to {most}, and in a range the smaller one comes first", line)
+        if not 1 <= times <= 15:
+            raise V3Error("E_VALUE_01", "count is 1 to 15 words in a row", line)
+        if again is not None and not (how == "at_least" and again <= ends[0] or how == "at_most" and again > ends[0]):
+            raise V3Error("E_VALUE_01", "rearm= is for at_least= (not above it) or for at_most= (above it)", line)
+        low, high = {"at_least": (ends[0], 0), "at_most": (0, ends[0])}.get(how, ends)
+        self.im.put(f"match{i}_value", low & 0xFFFF, line)
+        self.im.put(f"match{i}_mask", high & 0xFFFF, line)
+        self.im.put(f"match{i}_ctl", self.queue_no(o, "queue", line) | 2 | self.irq(o, line) << 2, line)
+        self.im.put(f"compare{i}_mode", 1 | len(args[1:]) << 1 | COMPARE[how] << 2 | times << 4 | (again is not None) << 8, line)
+        if again is not None:
+            self.im.put(f"compare{i}_rearm", again & 0xFFFF, line)
+        after = "a word that does not fit" if again is None else f"a word below {again}" if how == "at_least" else f"a word of {again} or more"
+        self.im.report.append(f"match {args[0]}: after {times} word{'s' * (times > 1)} in a row, once. Again only after {after}")
+
+    def queue_no(self, o, key, line):
+        if (n := self.number(o, key, 0, line)) not in (0, 1):
+            raise V3Error("E_VALUE_01", f"{key} is 0 or 1", line)
+        return n
 
     def do_deadline(self, s, args, o, line):
         self.options(o, ("first", "period", "timer", "irq"), line)
@@ -298,7 +373,7 @@ class Builder:
         self.used = True
         self.im.put(f"filter_pin{n}", k, line)
         for name, inf in self.info.items():
-            if k > 1 and inf.get("role") == 2 and inf["pin"] == n and inf["timer"] in self.timers:
+            if k > 1 and inf.get("role") == 2 and inf["pin"] <= n < inf["pin"] + inf["lanes"] and inf["timer"] in self.timers:
                 half = self.im.regs[0x101 + 16 * self.timers[inf["timer"]]]
                 if half <= k + 1:
                     raise V3Error("E_TIME_07", f"the filter delays pin {n} by {k + 1} clocks, half a bit of '{name}' is only {half}", line)
@@ -323,7 +398,10 @@ class Builder:
         """The number of an event, and whether it lasts one clock only. A name of the description, a fixed name, or a number."""
         first, _, part = word.partition(".")
         own = {"": ((self.edges, 40), (self.luts, 2), (self.matches, 14)), "level": ((self.edges, 32),), "busy": ((self.timers, 10),),
-               "done": ((self.timers, 22), (self.shifters, 26), (self.packets, 60)), "end": ((self.counters, 48),)}
+               "done": ((self.timers, 22), (self.shifters, 26), (self.packets, 60), (self.manchesters, 60), (self.streams, 60), (self.monitors, 55)),
+               "end": ((self.counters, 48),), "sync": ((self.monitors, 54),), "error": ((self.monitors, 56),)}
+        if part == "done" and first in {**self.streams, **self.manchesters, **self.packets} and self.streams and (self.manchesters or self.packets):
+            raise V3Error("E_ROUTE_02", f"'{word}': a stream and a Manchester frame or packet end with the same event, the chip cannot tell them apart", line)
         found = [base + table[first] for table, base in own.get(part, ()) if first in table]
         if not found and word in ABI["guard_events"]:
             found = [ABI["guard_events"][word]]
@@ -332,8 +410,8 @@ class Builder:
             if found[0] > 63:
                 raise V3Error("E_GUARD", f"event {word}: there are 0 to 63", line)
         if not found:
-            raise V3Error("E_ROUTE_02", f"no event '{word}'. Names: an edge, NAME.level (edge), NAME.done (timer, shifter, packet), NAME.busy (timer), "
-                                        f"NAME.end (counter), a table, a match, {', '.join(ABI['guard_events'])}", line)
+            raise V3Error("E_ROUTE_02", f"no event '{word}'. Names: an edge, NAME.level (edge), NAME.done (timer, shifter, packet, monitor, manchester, "
+                                        f"stream), NAME.sync, NAME.error (monitor), NAME.busy (timer), NAME.end (counter), a table, a match, {', '.join(ABI['guard_events'])}", line)
         return found[0], found[0] in ABI["pulse_events"]
 
     def do_guard(self, s, args, o, line):
@@ -360,12 +438,22 @@ class Builder:
             value, mask = value | bit * want, mask | bit
             if keep:
                 self.pulsed.add(row)
+            elif pulse and not want:
+                self.im.report.append(f"guard {row}: '{word}' lasts one clock, only in that clock is the row false. To act on it use another row with 'sticky'")
             elif pulse:
                 self.im.report.append(f"guard {row}: '{word}' lasts one clock. It only counts while an instruction is waiting for it ('sticky' keeps it)")
         if "sticky" in args and row not in self.pulsed:
             raise V3Error("E_GUARD", "sticky is for events that last one clock (an edge, .done, .end), not for levels", line)
         self.im.put(f"guard_value_{row}", value, line)
         self.im.put(f"guard_mask_{row}", mask, line)
+
+    def running_timer(self, name, line):
+        """do=restart:NAME. The chip ignores a restart in a burst and in a time stamp."""
+        if name not in self.timers:
+            raise V3Error("E_ROUTE_02", f"no timer '{name}' that could be started again", line)
+        if self.info[name]["mode"] not in (2, 3):
+            raise V3Error("E_GUARD", f"timer '{name}': only a 'single' or a 'pwm' timer can be started again", line)
+        return self.timers[name]
 
     def guard_limit(self, ticks, line):
         """The place of a time limit. The chip has four, both programs share them."""
@@ -470,6 +558,10 @@ class Builder:
         ways = {n: (name, way) for name, (n, way) in self.im.pins.items()}
         if not (1 <= count["out"] <= 16 and 1 <= count["set"] <= 5):
             raise V3Error("E_VALUE_01", "out_count is 1 to 16, set_count 1 to 5", line)
+        for k, what in (("out", r"\b(?:out|mov)[ ,]+(?:pins|pindirs)\b"), ("set", r"\bset[ ,]+(?:pins|pindirs)\b")):
+            for no, c in code if k not in o else ():
+                if re.search(what, c.lower()):
+                    raise V3Error("E_PIN_08", f"'{c}': the program has no {k}=, so it does not say which pin that is", no)
         wide = [int(n) for _, c in code for n in re.findall(r"\bout[ ,]+(?:pins|pindirs)[ ,]+(\d+)", c.lower())]
         count["out"] = max([count["out"], *wide])            # OUT PINS n writes n pins, out_count= is only for MOV PINS
         for k in count:
@@ -479,6 +571,8 @@ class Builder:
                 if ways.get(n, ("", ""))[1] == "in":
                     raise V3Error("E_PIN_03", f"pin {n} ({ways[n][0]}) is declared as an input, requested as {k} pin of {who}", line)
                 owner = self.outs.get(f"pin {n}")
+                if n in self.leased.get(int(who[2]), ("", [], []))[2]:
+                    continue                                 # the program may set the level and direction of the pin of its own stream
                 if n in self.shared and owner in ("SM0", "SM1") and owner != who:
                     self.outs[f"pin {n}"] = "SM0 and SM1"
                 elif owner != "SM0 and SM1":
@@ -564,13 +658,19 @@ class Builder:
             self.claim(self.queue, f"TX{sm} out", who, "E_ROUTE_04", line)
         if "push" in ops or "autopush" in o:
             self.claim(self.queue, f"RX{sm} in", who, "E_ROUTE_04", line)
+        lent = self.beside_stream(sm, o, args, s["code"], line)
+        if sm in self.tapped and not lent and not ("line" in o or "crc_pins" in args):
+            raise V3Error("E_ROUTE_06", f"monitor '{self.tapped[sm]}' gets no bits: sm{sm} needs line= or crc_pins", line)
         far, (div, tick) = "far" in args, self.clock_of(who, o, line)
         num, count = self.program_pins(who, o, line, s["code"])
         tol = quantity(o.get("tolerance", "5%").replace("%", "pct"), {"pct": Fraction(1, 100)}, "a tolerance", line)
-        ctx = Context(far, "side" in o, tick, self.hz, 2 if div == 1 and self.t.get("slow_jump") else 1, tol, self.pin, num["in"], self.guard_limit)
+        ctx = Context(far, "side" in o, tick, self.hz, 2 if div == 1 and self.t.get("slow_jump") else 1, tol, self.pin, num["in"], self.guard_limit,
+                      self.running_timer)
         words, where, marks = assemble(s["code"], ctx, self.t["words"])
         for pc, word in enumerate(words):
             row = word >> 28
+            if word >> 16 & 31:
+                self.has("guard_actions", "actions with do=", where[pc])
             if row and 0x620 + row not in im.regs:
                 raise V3Error("E_GUARD", f"undeclared guard row {row}", where[pc])
             if word >> 21 & 1 and row not in self.pulsed:
@@ -621,7 +721,7 @@ class Builder:
                 body = c.split(":")
                 if len(body) > 1 and "ack" in body[0].lower() and body[-1].split()[:2] == ["in", "pins"]:
                     raise V3Error("E_CRC_02", "ACK would be included in the protected data stream. Read it with JMP PIN", no)
-        im.settings[sm] = st + [(enc.SET_PC, marks["labels"].get("start", 0))]
+        im.settings[sm] = st + lent + [(enc.SET_PC, marks["labels"].get("start", 0))]
         im.run_mask |= 1 << sm
 
     def bits(self, o, key, line):
@@ -658,11 +758,14 @@ class Builder:
         if not self.source_rate or self.source_rate[0] != src:
             return
         rate = self.source_rate[1]
-        self.im.report.append(f"both queues hold {timing.largest_service_gap(self.t, rate, 2) * 1e6:.0f} us of input if the output stands still")
+        hold = timing.queue_time(self.t["queue_depth"], rate) + timing.queue_time(self.t["queue_depth"], rate * self.per_word)
+        self.im.report.append(f"both queues hold {float(hold) * 1e6:.0f} us of input if the output stands still")
+        rate *= self.per_word                                # words that have to go out
         if end and end["timer"] in self.timers:
             t = self.info[end["timer"]]
             can = Fraction(self.hz, t["clocks"] + 4) * (t["bits"] // end["width"])
-            self.im.report.append(f"bridge: at most {float(rate):.0f} words/s come in, {float(can):.0f} words/s can go out")
+            self.im.report.append(f"bridge: at most {float(rate):.0f} words/s come in{' after packing' if self.per_word != 1 else ''}, "
+                                  f"{float(can):.0f} words/s can go out")
             if can <= rate and not self.loss:
                 raise V3Error("E_RATE_01", f"{float(rate):.0f} words/s come in but only {float(can):.0f} can go out, and the source cannot be stopped. "
                                            "Use a faster output, or write 'loss detected' to accept lost words")

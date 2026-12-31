@@ -1,0 +1,15 @@
+# ALIVE is high while pulses come on PULSE, and goes low 100 us after the last one. The chip also counts the pulses.
+# One instruction does both: when it has seen a pulse, it starts the timer again and moves the counter of its state machine.
+# The host reads the count at any time: loader.read_v3(ST["sm0_count"]), or SPI 12 81 10 00 00.
+target shared60
+clock 60MHz
+let HOLD = 100us
+pin PULSE 15 in
+pin ALIVE 8 out
+edge pulse PULSE rise
+timer alive single time=HOLD clk=ALIVE trigger=pulse
+guard 1 event=pulse sticky
+
+program sm0
+    nop guard=1:consume do=up,restart:alive
+.end
