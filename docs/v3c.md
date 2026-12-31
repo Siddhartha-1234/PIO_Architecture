@@ -54,6 +54,7 @@ python runtime/run_image.py out/mine.image.json --port COM18 --push 0:A5C3 --rea
 |---|---|
 | `uart`, `spi_controller`, `spi_controller_cpha1`, `spi_target`, `spi_target_cpha1`, `i2c` | the required protocols as programs. The two SPI files cover modes 0/2 and 1/3 |
 | `ws2812`, `onewire`, `ps2`, `jtag`, `swd`, `can` | protocols with exact times, open-drain lines, foreign clocks, CRC, arbitration |
+| `usb_device` | a USB low-speed device, 1.5 Mbit/s. It needs a host that keeps answering: `runtime/usb_mouse.py` with the ESP32 |
 | `uart_loop`, `spi_a5`, `sensor_poll`, `ssi_encoder` | timers and shifters only, no program |
 | `uart_to_spi`, `bridge_loop` | a program, the queue route and a shifter together |
 | `spi_sideset` | SPI in two instructions |
@@ -202,7 +203,7 @@ Not checked: whether the program does what you mean, and the time of a path thro
 
 The chip has these, but there is no statement for them yet: compare with numbers, parallel receive, replay, packing, the CRC monitor for received frames,
 the line stream, Manchester code without a packet, the restart of a timer and the auxiliary counter of a guard. Use the registers directly (`docs/v31.md`,
-`docs/shared.md`). USB runs on the chip as a program of the protocol lab, but there is no compiled example. The Ethernet receiver of `v31_eth60` has no statement.
+`docs/shared.md`). The Ethernet receiver of `v31_eth60` has no statement.
 
 ## Loading
 
@@ -211,6 +212,9 @@ transaction at a time, so the same code runs in the simulation and over the ESP3
 version, profile or clock do not fit, reads every program word and every V3 setting back, and keeps the old error and status words before it clears
 them. Settings of the state machines (command `02`) cannot be read back in this chip: they stay unverified until the self-test of the image runs.
 Words are never sent twice: after a refusal the loader knows exactly which ones were taken.
+
+The image also lists the address of every label (`labels`). A host can use it to change a constant while the program runs: the constant of an `ldi` is the word after its label.
+`usb_device.v3` gets its bus address this way.
 
 ## AI-written descriptions
 

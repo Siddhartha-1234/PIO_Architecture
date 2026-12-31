@@ -1,5 +1,6 @@
 # DHT22 / AM2302 humidity and temperature sensor: one open-drain wire, a bit is the length of a high pulse. The line needs a pull-up of 4.7 kOhm.
-# Written as a trial of the guide: this protocol was in none of our plans. The times are from memory, check them against the data sheet of your part.
+# Written as a trial of the guide, with nothing else at hand. A program that only listens to this sensor existed before (card 4 of our board tests).
+# The times are from memory, check them against the data sheet of your part.
 #
 # The host sends any word to TX0 (at most every 2 s). RX0 answers with 5 bytes: humidity high, low, temperature high, low (in 0.1), checksum.
 # FFFF = the sensor did not answer, or stopped in the middle. The host adds up the first four bytes and compares.

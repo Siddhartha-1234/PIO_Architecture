@@ -1,0 +1,179 @@
+# A USB low-speed device (1.5 Mbit/s): SM0 receives, SM1 answers. The chip recovers the bit clock, does NRZI, bit stuffing and CRC-16, compares the address,
+# and sends ACK or NAK in time. Which device it is (mouse, keyboard, ...) is decided by the host: it supplies descriptors and reports as finished packets.
+# Only for 60 MHz: one bit is 40 clocks, and the delays below are counted in clocks. Both programs are full (64 words).
+#
+# This needs a host that keeps answering, so run_image.py alone is not enough. Mouse demo, with the ESP32 as the host:
+#   python runtime/usb_mouse.py out/usb_device.image.json --port COM18
+# Pins 2 and 3 are D+ and D-. A real PC also needs 1.5 kOhm from D- to 3.3 V. Never connect the 5 V wire of the cable to the chip.
+#
+# The words between chip and host are explained in fpga/esp32/pio_bridge/usb_mouse.h (chip repository). In short:
+#   RX0 = a packet for endpoint 0: PID word, data with a marker bit, and SETUP or OUT_ if the CRC was right. 0000 = both lines low. IRQ 0 = a packet is there.
+#   TX1 = a packet to send: number of bytes + 1, PID word, data. RX1 = what the PC said to it (D280 = ACK).
+#   The host writes the address into the program: the constants at the labels tok_ep0 (both programs), tok_ep1 and armed. The image lists the labels.
+target shared60
+clock 60MHz
+pin DP 2 inout shared
+pin DM 3 inout shared                   # must be the pin above D+
+
+# SYNC and PID of a packet as 16 received bits
+let P_SETUP = 0x2D80
+let P_OUT = 0xE180
+let P_IN = 0x6980
+let P_DATA0 = 0xC380
+let P_DATA1 = 0x4B80
+let P_ACK = 0xD280
+let P_NAK = 0x5A80
+let NOBODY = 0xFFFF                     # matches no token. The host replaces it
+
+program sm0 in=DP out=DP set=DP set_count=2 line=DP bit_rate=1.5MHz stuff=usb crc=16:0x8005:0xFFFF:inverted timeout=560 far jmp_low jmp_line nrzi diff resync
+start:
+    set pins 2                  # idle level for later: D+ 0, D- 1
+.error
+err:                            # an error, or nothing for 14 bits
+    mov isr null
+    in pins 2
+    mov x isr
+    jmp x-- idle                # not both lines low: go on at once
+    push noblock                # 0000: both low. Many of them are a bus reset, one is the end of a packet
+.wrap_target
+idle:
+    wait 1 pin DP timed         # a packet starts
+    line rx
+    in line 16                  # SYNC and PID
+    mov x isr
+    ldi y P_SETUP
+    jmp x!=y not_setup
+    jmp token
+not_setup:
+    ldi y P_OUT
+    jmp x!=y skip
+token:
+    mov osr x                   # OSR remembers which token it was
+    in line 16                  # address, endpoint, CRC-5
+    mov x isr
+tok_ep0:
+    ldi y NOBODY
+    jmp x!=y skip
+    in line 1                   # no bit comes: this waits for the end of the packet
+    wait 0 irq 0 timed          # the host still has the packet before: ignore this one, the PC repeats it
+    wait 1 pin DP timed
+    line rx
+    in line 16
+    mov x isr
+    ldi y P_DATA0
+    jmp x!=y not_data0
+    jmp data
+not_data0:
+    ldi y P_DATA1
+    jmp x!=y skip
+data:
+    irq 0                       # tell the host. It clears the flag when it has the packet
+    push timed
+    crc start
+    set x 1                     # marker bit in front of every 15 data bits
+chunk:
+    in x 1
+    in line 15
+    push timed
+    jmp pin chunk               # until the end of the packet
+    crc check                   # wrong: error, so no token word and no ACK
+    mov isr osr
+    push timed
+    wait 1 pin DM [31]          # the PC drives the idle level for one bit (40 clocks)
+    wait 1 pin DM [15]
+    set pindirs 3 [31]          # we drive it for one more bit
+    line tx
+    ldi osr P_ACK
+    out line 16
+    wait bit                    # the last bit has its full length
+    set pins 0 [31]             # both lines low for two bits: 80 clocks
+    set pins 0 [31]
+    set pins 0 [15]
+    set pins 2 [31]
+    set pindirs 0
+    line rx
+    jmp idle
+skip:
+    in line 1
+    jmp pin skip                # to the end of the packet, then back to idle
+.end
+
+program sm1 in=DP out=DP set=DP set_count=2 line=DP bit_rate=1.5MHz stuff=usb crc=16:0x8005:0xFFFF:inverted timeout=560 far jmp_low jmp_line nrzi diff resync
+start:
+idle:
+    ldi y P_IN
+    wait 1 pin DP
+    line rx
+    in line 16
+    mov x isr
+    jmp x!=y skip
+    in line 16                  # address, endpoint, CRC-5
+    mov x isr
+    in line 1
+    jmp pin skip                # the packet must end here
+armed:
+    ldi y NOBODY                # the host has a packet for this address and endpoint
+    jmp x!=y not_armed
+    mov y status                # all ones: the queue is empty
+    jmp y-- nak
+    set x 0                     # wait for the ACK of the PC afterwards
+    pull
+    mov y osr                   # number of bytes + 1
+    pull                        # SYNC and PID
+send:
+    wait 1 pin DM [31]
+    wait 1 pin DM [15]
+    set pindirs 3 [31]
+    line tx
+    out line 16
+    jmp y-- body
+end:
+    wait bit
+    set pins 0 [31]
+    set pins 0 [31]
+    set pins 0 [15]
+    set pins 2 [31]
+    set pindirs 0
+    line rx
+    jmp x-- idle
+    wait 1 pin DP timed         # the answer of the PC
+    line rx
+    in line 16
+result:
+    push noblock
+    jmp idle
+.error
+err:
+    set pindirs 0
+    mov isr y
+    jmp result
+not_armed:
+tok_ep0:
+    ldi y NOBODY
+    jmp x!=y not_ep0
+nak:
+    ldi osr P_NAK
+    set y 0
+    jmp send
+not_ep0:
+tok_ep1:
+    ldi y NOBODY
+    jmp x!=y idle
+    jmp nak
+body:
+    crc start
+    jmp check
+byte:
+    jmp !osre have
+    pull timed
+have:
+    out line 8
+check:
+    jmp y-- byte
+    mov osr ~::crc
+    out line 16
+    jmp end
+skip:
+    in line 1
+    jmp pin skip
+.end

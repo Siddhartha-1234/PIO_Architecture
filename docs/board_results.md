@@ -48,7 +48,7 @@ The first number is the card in our test software. Several cards test the same p
 
 Three more cards test hardware blocks: 34 (UART to SPI without the host in between), 35 (guards) and 36 (event counters).
 
-These programs are in the repository of our FPGA project. The examples in this repository are texts for the compiler. For UART, SPI, I2C, 1-Wire, PS/2, JTAG and SWD
+These programs are in the repository of our FPGA project. The examples in this repository are texts for the compiler. For UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD
 they give the same words and settings as the cards, when compiled for the 60 MHz chip before this one (`v31_eth60`). For this chip the compiler may add a clock fraction. The compiled files
 themselves have run in simulation only, except the one of card 34.
 

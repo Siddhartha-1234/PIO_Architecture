@@ -18,6 +18,7 @@ def pack(im, source_text, name):
                 clock_hz=im.target["clock_hz"], source_sha256=hashlib.sha256(source_text.encode()).hexdigest(),
                 programs={str(k): v for k, v in sorted(im.programs.items())},
                 settings={str(k): [list(p) for p in v] for k, v in sorted(im.settings.items())}, v3=regs, run_mask=im.run_mask,
+                labels={str(k): dict(sorted(v.items())) for k, v in sorted(im.labels.items())},          # for a host that changes constants in a program
                 pins={k: list(v) for k, v in sorted(im.pins.items())}, owners=dict(sorted(im.owners.items())), report=im.report,
                 source_map=dict(sorted(where.items())))
     return {**body, "sha256": digest(body)}

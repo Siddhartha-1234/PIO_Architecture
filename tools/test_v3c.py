@@ -235,6 +235,8 @@ def main():
         broken = {**a, "run_mask": a["run_mask"] ^ 1}
         assert not pack.intact(broken)
     print("examples: the same bytes every time, digest notices a change")
+    usb = build(os.path.join(EX, "usb_device.v3"))           # the host finds the constants it has to change by their labels
+    assert [usb["programs"][sm][usb["labels"][sm][name] + 1] for sm, name in (("0", "tok_ep0"), ("1", "tok_ep0"), ("1", "tok_ep1"), ("1", "armed"))] == [0xFFFF] * 4
 
     img = build(os.path.join(EX, "spi_a5.v3"), "v3_compact")
     want = {0: 1, **{0x100 + i: v for i, v in enumerate((1, 24, 16, 9, 10, 24, 24, 1, 0))}, **{0x200 + i: v for i, v in enumerate((1, 8, 8, 0, 1, 0))},

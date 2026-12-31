@@ -17,6 +17,7 @@ One file only: `make -B COCOTB_TEST_MODULES=test_examples`. With the IHP model o
 |---|---|
 | `test_datasheet.py` | the two examples of the datasheet, byte for byte |
 | `test_examples.py` | compiled examples to the pins: UART, SPI in all modes, I2C, WS2812, DHT22 |
+| `test_usb.py` | the compiled USB device, against a PC written from the USB rules: address, descriptors, mouse reports, damaged packets. The host is the C code of the ESP32, so this test needs gcc |
 | `test_packets.py` | compiled packets (Ethernet frame, CRC-8), counters, guards |
 | `test_images.py`, `test_heldout.py` | more compiled examples, the loader and its refusals, the SSI encoder |
 | `test.py`, `test_line.py`, `test_v21.py` | host commands, instructions, errors, resets, line unit (USB and CAN coding), side-set, autopull |

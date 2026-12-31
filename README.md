@@ -15,18 +15,19 @@ It works like the PIO blocks of the RP2040: two small processors ("state machine
 |---|---|
 | FPGA board, 60 MHz | [45 of 45 test cards pass, with 28 different protocols](docs/board_results.md) |
 | Layout, precheck, gate-level tests | [all pass on GitHub](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52681283599) (commit `dd82e08`, the Verilog has not changed since) |
-| Tests through the pins of the chip | [154 of 154 pass](docs/verification.md) in simulation |
+| Tests through the pins of the chip | [156 of 156 pass](docs/verification.md) in simulation |
 | Silicon | none yet |
 
 ## Protocols nobody planned for
 
-These three were chosen after the hardware blocks they use were finished. **Not one line of Verilog was changed for them.**
+These two were chosen after the hardware blocks they use were finished. **Not one line of Verilog was changed for them.**
 
 | Protocol | How it was done | Tested |
 |---|---|---|
 | SSI position encoder | [eight lines of text](examples/ssi_encoder.v3), no program at all. [The whole trial](docs/heldout/README.md), with the mistake it found | simulation |
 | TLC5947, a driver for 24 LEDs | [a program of 13 instructions](examples/tlc5947.v3), written from the data sheet | FPGA board, without the LED driver itself |
-| DHT22 humidity sensor | [one program](examples/dht22.v3), written with nothing but the language guide. The second attempt worked | simulation |
+
+Can the compiler be learned from its guide? As a trial we wrote [a program for the DHT22 humidity sensor](examples/dht22.v3) with nothing but the guide. The second attempt worked (simulation).
 
 An example of a guard. This is a complete receiver for a clock, a data and a select line, up to 6 MHz, in **one instruction**
 ([sync_receive.v3](examples/sync_receive.v3)):
@@ -52,7 +53,7 @@ that a test here compiles this text, loads it into the simulated chip and checks
 | SPI controller, modes 0-3 | yes | [spi_controller](examples/spi_controller.v3), [..._cpha1](examples/spi_controller_cpha1.v3), [spi_a5](examples/spi_a5.v3) (no program) | yes |
 | SPI target, modes 0-3 | yes | [spi_target](examples/spi_target.v3), [..._cpha1](examples/spi_target_cpha1.v3) | yes |
 | I2C controller, 100 and 400 kHz | yes | [i2c](examples/i2c.v3) | yes |
-| USB low-speed device (mouse) | yes, the ESP32 plays the PC | not yet | no |
+| USB low-speed device (mouse) | yes, the ESP32 plays the PC | [usb_device](examples/usb_device.v3) | yes |
 | CAN 2.0A node | yes | [can](examples/can.v3) | only a Python version of the program |
 | JTAG, SWD, PS/2 | yes | [jtag](examples/jtag.v3), [swd](examples/swd.v3), [ps2](examples/ps2.v3) | only Python versions of the programs |
 | 1-Wire | yes | [onewire](examples/onewire.v3) | no |
@@ -146,7 +147,7 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 - The FPGA has its own memory blocks. The IHP SRAMs are checked in simulation and in the layout only.
 - A state machine has 64 instructions, two 16-bit registers and no data memory. Protocols with large tables or long packets need the host.
 - Most compiled examples ran in simulation only. The programs that passed on the board come from our test software.
-  For UART, SPI, I2C, 1-Wire, PS/2, JTAG and SWD we compared the two: [details](docs/verification.md#the-compiler).
+  For UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD we compared the two: [details](docs/verification.md#the-compiler).
 
 [Everything that is weak in our testing](docs/verification.md#what-is-weak)
 

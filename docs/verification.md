@@ -9,8 +9,8 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | Check | Result |
 |---|---|
 | Lint, Verilator `-Wall` | no message |
-| Tests through the pins of the chip, 60 MHz | **154 of 154 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
-| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 8 tests of compiler and datasheet were written) |
+| Tests through the pins of the chip, 60 MHz | **156 of 156 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
+| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 10 tests of compiler, datasheet and USB were written) |
 | Random programs, settings and pins against a Python model, every register in every clock | equal: the two standard runs, and 12 more with other seeds (SIM) |
 | Formal proofs, `formal/run.sh` | 6 of 6 pass (31 Dec 2026). Event bank and pin owner for any length, timer for 40 clocks, queue route for 20 clocks |
 | Block tests, `test/unit_*/run.sh` | 8 of 8 pass (SIM, 31 Dec 2026) |
@@ -26,19 +26,21 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | Wrong descriptions, `tools/test_v3c.py` | 148 of 148 refused with the expected message |
 | Damaged examples | 3,000 in each run of that test, 40,000 in one long run: no crash, and everything that was accepted passes the second checker |
 | Second checker, `tools/v3c/verify.py` | reads each finished image back without using code of the compiler, and checks pins, queues, rates and limits again |
-| From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
-| Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
+| From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, USB, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_usb.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
+| Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
 | The Ethernet and CRC-8 packets | the settings are the same as those of `test/packet_image.py`, which passed on the board |
 
 The compiled files themselves have not run on the board, except the UART to SPI bridge (card 34).
 
 ## Protocols that were not planned
 
-The question behind the competition is whether the chip can do a protocol that nobody thought of when it was designed. Three trials, all without a change of the Verilog:
+The question behind the competition is whether the chip can do a protocol that nobody thought of when it was designed. Two trials, both without a change of the Verilog:
 
 - **SSI encoder**: chosen after the version 3 blocks were frozen. [The whole trial](heldout/README.md), with the one real mistake it found (in our loader).
-- **DHT22**: written only with the language guide. The first text was refused (a delay too long for one instruction), the second one worked (SIM). The sensor times are from memory, and the same author wrote model and program.
 - **TLC5947** LED driver: written from the TI data sheet, runs on the board (HW). No real LED driver was connected.
+
+A third trial was about the language guide, not about a new protocol: a DHT22 program written with nothing but the guide. The first text was refused (a delay too long for one instruction),
+the second one worked (SIM). DHT22 itself was not new to us: a card that only listens to the sensor existed before. The sensor times are from memory, and the same author wrote model and program.
 
 ## Errors that the checks found
 

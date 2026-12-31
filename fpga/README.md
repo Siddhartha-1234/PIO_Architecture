@@ -106,6 +106,8 @@ py -m v3c examples/tlc5947.v3 -o captures
 py runtime/run_image.py captures/tlc5947.image.json --port COM6
 ```
 
+**USB:** `examples/usb_device.v3` makes the chip a USB mouse. Two more wires, GPIO4 to JB3 and GPIO13 to JB4, and the ESP32 is the PC: `py runtime/usb_mouse.py captures/usb_device.image.json --port COM6`.
+
 Chip pins 8 to 14 are JC1 to JC4 and JC7 to JC9, pins 0 to 7 are JB, pins 15 to 19 are JXADC. The loader reads the program and most settings back and stops at a difference. The compiled examples ran in simulation. On a board we have only tried one of them, the UART to SPI bridge.
 
 ## Troubleshooting and evidence
