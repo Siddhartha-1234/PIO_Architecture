@@ -114,18 +114,28 @@ async def test_counter_text(dut):
 async def test_sync_text(dut):
     """One instruction receives 6 MHz. Clock edges while the select line is high do not count."""
     host, img = await begin(dut), example("sync_receive")
-    host.set_ui(5, 0)
+    host.set_ui(5, 1)
     await do(host, loader.bring_up(img))
     data = [0xA5C3, 0x0001, 0x8000, 0x7E3D]
-    for w in data:
-        for i in range(15, -1, -1):
-            host.set_ui(4, w >> i & 1)
+
+    async def bits(values):
+        for v in values:
+            host.set_ui(4, v)
             await host.cycles(5)
             host.set_ui(3, 1)
             await host.cycles(5)
             host.set_ui(3, 0)
+    for w in data:
+        await bits([1, 0, 1])                                # for somebody else
+        host.set_ui(5, 0)
+        await host.cycles(5)
+        await bits([w >> i & 1 for i in range(15, -1, -1)])
+        await host.cycles(5)
+        host.set_ui(5, 1)
+        await host.cycles(5)
     await host.cycles(20)
-    assert await do(host, loader.read(0)) == data
+    got = await do(host, loader.read(0))
+    assert got == data, [hex(v) for v in got]
 
 
 @cocotb.test()

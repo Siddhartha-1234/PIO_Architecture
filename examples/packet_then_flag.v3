@@ -1,4 +1,5 @@
 # A program that works together with the packet sender: BUSY is high until the packet has ended, then DONE gives a pulse of 1 us.
+# 'done' means ended: it also comes when the queue ran dry. loader.packet_result() tells if the packet was complete.
 # If the packet has not ended after 1 ms, the program stops with error 7.
 target shared60
 clock 60MHz

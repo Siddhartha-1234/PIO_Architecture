@@ -105,6 +105,7 @@ A timer rate that is not a whole number of clocks uses the fraction of the timer
 - Half a bit is a whole number of clocks, 3 or more: 10, 7.5, 6, 5 Mbit/s and so on. `pin_n=` is the inverted output of a pair.
 - **One packet for each start (arm).** `loader.again()` sends the next one, `loader.packet_result()` says if it went out.
 - The queue holds 16 bytes. For more the host must bring a word every 16 bits. If it is late, the packet ends without a CRC and `ran_dry` is set.
+  `NAME.done` means that the packet has ended, also in that case.
 - There is no receiver for packets, and no Ethernet link pulses.
 
 **Events** for guards, counters, and `trigger=` (there only an edge, `packet.done`, `counter.end`): the name of an edge, table or match; `NAME.level` of an
@@ -122,7 +123,7 @@ rx1_word deadline sm0_stopped sm1_stopped fault`; or a number from `docs/v31.md`
 | `guard=1:consume`, also together: `guard=1:consume:20us` | when it is true, the kept event is used up |
 
 An edge or `.done` lasts one clock. Without `sticky` it only counts while an instruction is waiting. With `sticky` the chip keeps it until an instruction with
-`consume`. Eight different events can be used in all rows together.
+`consume`, also while the other conditions of the row are false: an edge from before then lets the instruction run at once (see `sync_receive.v3`). Eight different events can be used in all rows together.
 
 **Counters.** Each clock in which the event is there is one step, so use edges. A level counts clocks, and the listing warns. At `end=` comes the event
 `NAME.end`; then the counter stops, starts again at `start=`, or goes on (`then=`). The host reads it with `loader.read_v3(ST["counter0"])`.
