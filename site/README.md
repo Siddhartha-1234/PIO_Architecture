@@ -2,7 +2,7 @@
 
 A static page: open `index.html`, no server and no build step. Nothing is loaded from other sites.
 
-**What it shows.** The finished layout, 44,252 cells at their real places. While a recording plays, each register that changes in that clock lights up. Next to it are the signals
+**What it shows.** The finished layout, 44,252 cells at their real places (all 44,752 except 365 antenna cells and 135 cells that only give a constant). While a recording plays, each register that changes in that clock lights up. Next to it are the signals
 at the pins, what they mean, and the program line that runs.
 
 **Where the data comes from**

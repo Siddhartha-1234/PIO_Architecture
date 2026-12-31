@@ -106,7 +106,7 @@ cd test
 make -B COCOTB_TEST_MODULES=test_examples && python -m cocotb_tools.check_results results.xml
 ```
 
-This takes about one minute. The whole suite is the same command without `COCOTB_TEST_MODULES=...` and takes about half an hour. More: [test/README.md](test/README.md).
+This takes about one minute. The whole suite is the same command without `COCOTB_TEST_MODULES=...` and takes close to an hour. More: [test/README.md](test/README.md).
 
 **On an FPGA board**: a Basys 3, an ESP32, five wires and [the bitstream that passed our tests](fpga/prebuilt). [Board guide](fpga/README.md).
 
