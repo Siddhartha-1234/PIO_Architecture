@@ -11,11 +11,11 @@ It works like the PIO blocks of the RP2040: two small processors ("state machine
   each state machine. One more CRC unit with up to 32 bits checks a frame while somebody else receives it, or serves the packet sender.
 - **Timers and shifters that work without a program**, with a direct path from one state machine to the other.
 
-| | State on 31 December 2026 |
+| | State on 1 January 2027 |
 |---|---|
 | FPGA board, 60 MHz | [45 of 45 test cards pass, with 28 different protocols](docs/board_results.md) |
 | Layout, precheck, gate-level tests | [all pass on GitHub](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52681283599) (commit `dd82e08`, the Verilog has not changed since) |
-| Tests through the pins of the chip | [173 of 173 pass](docs/verification.md) in simulation |
+| Tests through the pins of the chip | [192 of 192 pass](docs/verification.md) in simulation |
 | Silicon | none yet |
 
 ## Protocols nobody planned for
@@ -62,7 +62,12 @@ that a test here compiles this text, loads it into the simulated chip and checks
 | Ethernet frame at 10 Mbit/s, receiving | not tried yet | [ethernet_receive](examples/ethernet_receive.v3), a program of 15 words | yes, 64 to 1518 bytes |
 | Our own packet with CRC-8 | yes | [packet_crc8](examples/packet_crc8.v3), one statement | yes |
 | DALI, the bus for lamps: a request and its answer | the board test only receives a request | [dali](examples/dali.v3), one statement | yes |
-| HDLC, I3C, I2S, PDM, SENT, BiSS C, infrared and more | yes | no | no |
+| HDLC, both directions | yes | [hdlc](examples/hdlc.v3) | yes |
+| I3C broadcast command, SD card command line, UNI/O memory | yes | [i3c](examples/i3c.v3), [sd_card](examples/sd_card.v3), [unio](examples/unio.v3) | yes |
+| Sensors: HX711, SHT1x, BiSS C, quadrature encoder, PDM microphone, camera bus | yes | [hx711](examples/hx711.v3), [sht1x](examples/sht1x.v3), [biss_c](examples/biss_c.v3), [quadrature](examples/quadrature.v3), [pdm](examples/pdm.v3), [camera](examples/camera.v3) | yes |
+| I2S sound output | yes | [i2s](examples/i2s.v3) | yes |
+| Infrared remotes: NEC, Sony SIRC, Philips RC5 | yes, with simpler programs | [nec](examples/nec.v3), [sirc](examples/sirc.v3), [rc5](examples/rc5.v3) | yes |
+| SENT car sensors, HDMI-CEC (only listening) | yes, with simpler programs | [sent](examples/sent.v3), [cec](examples/cec.v3) | yes |
 
 [All 28 protocols, and what each test does and does not show](docs/board_results.md)
 
@@ -129,6 +134,9 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 
 ## What is inside
 
+**[Watch the chip work](site/README.md)**: a page that plays six recordings on the real layout. Every register that changes lights up, next to the signals and the running program line. Open
+`site/index.html` in a browser, no server needed.
+
 **[The architecture page](docs/architecture.md)**: a map of the real layout, how an instruction runs, reaction times, and why the chip is built this way.
 
 ```text
@@ -159,7 +167,7 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 - The FPGA has its own memory blocks. The IHP SRAMs are checked in simulation and in the layout only.
 - A state machine has 64 instructions, two 16-bit registers and no data memory. Protocols with large tables or long packets need the host.
 - Most compiled examples ran in simulation only. The programs that passed on the board come from our test software.
-  For UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD we compared the two: [details](docs/verification.md#the-compiler).
+  For 19 protocols the program words are the same: [details](docs/verification.md#the-compiler).
 
 [Everything that is weak in our testing](docs/verification.md#what-is-weak)
 
@@ -171,6 +179,7 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 | [examples/](examples), [tools/v3c/](tools/v3c), [runtime/](runtime) | protocol texts, compiler, loader |
 | [test/](test), [formal/](formal) | tests and formal proofs |
 | [fpga/](fpga) | board guide, bitstream, ESP32 sketch |
+| [site/](site/README.md) | the page with the recordings, and the tools that made them |
 | [docs/](docs) | **[architecture](docs/architecture.md)**, [datasheet](docs/info.md), [instructions](docs/isa.md), [compiler](docs/v3c.md), [blocks without a program](docs/v3.md), [guards and counters](docs/v31.md), [packet sender](docs/shared.md), [verification](docs/verification.md), [layout](docs/shared_layout.md), [how to build the GDS](docs/gds.md), [older versions](docs/history/README.md) |
 
 ## Team

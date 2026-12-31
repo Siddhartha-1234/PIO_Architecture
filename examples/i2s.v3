@@ -1,0 +1,36 @@
+# I2S, digital audio: sends 16-bit stereo and makes the clocks. TX0: left, right, left, right ...
+# 50 kHz bit clock here, for a test with a slow receiver. The program needs 18 ticks for a bit: -D TICK=40ns gives 1.4 MHz, that is 43 kHz stereo.
+# If TX0 is empty the clock stops. At audio rates the host must bring a word every 11 us.
+# WS changes one bit before the word, as the Philips standard says.
+target shared60
+let TICK = 1us
+pin BCLK 8 out
+pin WS 9 out
+pin SD 10 out
+
+program sm0 tick=TICK out=SD set=BCLK set_count=2 out_shift=left
+start:                      # SET writes two pins: BCLK + 2 x WS
+    set pins 2 [9]
+.wrap_target
+    pull                    # left
+    set x 14
+left:
+    out pins 1              # data changes while the clock is low
+    set pins 0 [8]
+    set pins 1 [8]
+    jmp x-- left
+    out pins 1              # last bit: WS already shows the next side
+    set pins 2 [8]
+    set pins 3 [8]
+    pull                    # right
+    set x 14
+right:
+    out pins 1
+    set pins 2 [8]
+    set pins 3 [8]
+    jmp x-- right
+    out pins 1
+    set pins 0 [8]
+    set pins 1 [8]
+.wrap
+.end

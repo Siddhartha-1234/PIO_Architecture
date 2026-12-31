@@ -1,0 +1,33 @@
+# Camera with a parallel bus (OV7670 and others): 8 data pins, pixel clock, "line valid" (HREF) and the picture mark (VSYNC).
+# Waits for the end of VSYNC once, then takes a byte at every rising PCLK while HREF is high. RX0: two bytes in a word, the first in the high half.
+# A byte takes 5 to 9 clocks, so PCLK can be up to about 5 MHz, and the host must read as fast as the camera sends (four-wire link).
+# parallel_port.v3 does nearly the same without a program, up to 15 MHz.
+target shared60
+pin D0 0 in
+pin D1 1 in
+pin D2 2 in
+pin D3 3 in
+pin D4 4 in
+pin D5 5 in
+pin D6 6 in
+pin D7 7 in
+pin PCLK 15 in
+pin HREF 16 in
+pin VSYNC 17 in
+
+program sm0 in=D0 jmp_pin=HREF in_shift=left
+    set x 1                 # two bytes in a word
+    wait 1 gpio VSYNC
+    wait 0 gpio VSYNC       # the picture begins
+byte:
+    wait 0 gpio PCLK
+    wait 1 gpio PCLK
+    jmp pin take
+    jmp byte                # between two lines
+take:
+    in pins 8
+    jmp x-- byte
+    push
+    set x 1
+    jmp byte
+.end

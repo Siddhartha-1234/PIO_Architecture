@@ -1,0 +1,28 @@
+# HDMI-CEC monitor: listens to the control wire of an HDMI cable (TV, player, amplifier). It never drives the line.
+# A message is a start mark and blocks of 10 bits: 8 data bits, "end of message", acknowledge (0 = somebody heard it).
+# RX0 gets one word for each block: data in bits 9..2, end of message in bit 1, acknowledge in bit 0. The first block is {sender, receiver}.
+# Every bit begins with a low: 0.6 ms is a 1, 1.5 ms is a 0. The program looks 1.05 ms after the beginning.
+# It takes the first low for a start mark, so start it while the line is quiet.
+target shared60
+let TICK = 50us
+pin CEC 15 in
+
+program sm0 tick=TICK in=CEC in_shift=left
+start:
+    wait 1 pin CEC
+    wait 0 pin CEC          # start mark: 3.7 ms low
+    wait 1 pin CEC
+block:
+    set x 9
+bit:
+    wait 0 pin CEC [20]
+    in pins 1
+    wait 1 pin CEC
+    jmp x-- bit
+    mov osr isr
+    push
+    out null 1              # acknowledge
+    out x 1                 # end of message
+    jmp !x block
+    jmp start
+.end

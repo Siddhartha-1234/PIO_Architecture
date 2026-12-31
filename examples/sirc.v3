@@ -1,0 +1,25 @@
+# Infrared remote control, Sony SIRC code with 12 bits. RXD is the output of a 40 kHz receiver: high at rest, low = light.
+# RX0 gets one word for each frame: device in bits 11..7, command in bits 6..0. A Sony remote sends each press at least three times.
+# A burst of 1.2 ms is a 1, of 0.6 ms a 0: the program looks 0.9 ms after the beginning of each burst.
+# It takes the first burst for the start mark, so start it while nobody presses a button.
+# Run:  python runtime/run_image.py out/sirc.image.json --port COM18 --read 0
+target shared60
+let TICK = 60us
+pin RXD 15 in
+
+program sm0 tick=TICK in=RXD
+start:
+    set x 11
+    wait 1 pin RXD
+    wait 0 pin RXD          # start mark, 2.4 ms
+    wait 1 pin RXD
+bit:
+    wait 0 pin RXD [14]
+    in pins 1               # lowest bit first
+    wait 1 pin RXD
+    jmp x-- bit
+    mov isr ~isr            # light is low
+    in null 4               # move the 12 bits down
+    push
+    jmp start
+.end

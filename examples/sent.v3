@@ -1,0 +1,36 @@
+# SENT (SAE J2716), the one-way line of car sensors, with a unit of 3 us. A number from 0 to 15 is the time between two falling edges: 12 + n units.
+# RX0 gets two words for each frame: {status, data 1, 2, 3} and {data 4, 5, 6, CRC-4}. The host checks the CRC.
+# Every frame begins with a pulse of 56 units. The program measures it, so it can start at any time and finds its way back after a disturbance.
+# The clock of the sensor may be off by about 1 %: the longest number is high for 72 us, and one step is 3 us.
+# The standard allows sensors 20 %. For such a sensor measure its sync pulse once and set TICK to that time / 168.
+target shared60
+let TICK = 1us
+pin DATA 15 in
+
+program sm0 tick=TICK in=DATA jmp_pin=DATA in_shift=left autopush=16 timeout=100
+find:                           # a high of 96 us or more is the sync pulse. The longest number is high for 72 us
+    wait 0 pin DATA
+    wait 1 pin DATA
+    set x 31
+high:
+    jmp pin still
+    jmp find
+still:
+    jmp x-- high [1]            # 32 looks, 3 us apart, and never a low
+    set y 7                     # 8 numbers
+    wait 0 pin DATA timed
+number:
+    wait 1 pin DATA timed [26]  # the high lasts 27 us + 3 us for each step: look in the middle of a step
+    mov x ~null
+count:
+    jmp pin longer
+    mov x ~x                    # low: the number is complete. From here to the next wait there are only 9 us
+    in x 4
+    jmp y-- number
+    jmp find
+longer:
+    jmp x-- count [1]
+.error
+    mov isr null                # half a frame is thrown away
+    jmp find
+.end

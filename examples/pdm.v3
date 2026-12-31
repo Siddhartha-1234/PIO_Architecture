@@ -1,0 +1,23 @@
+# PDM microphone: the chip makes the clock and takes 64 bits, then it stops. The part of ones in the bits is the loudness.
+# RX0 gets 4 words, first bit in the highest place. Without the last line it goes on for ever, then the host must read all the time.
+# 50 kHz here, for a test with a slow partner. Real microphones want 1 to 3 MHz: -D TICK=50ns gives 1 MHz.
+# Run:  python runtime/run_image.py out/pdm.image.json --port COM18 --read 0
+target shared60
+let TICK = 1us
+pin CLK 9 out
+pin DATA 16 in
+
+program sm0 tick=TICK set=CLK in=DATA in_shift=left
+    set y 3                 # 4 words
+word:
+    set x 15
+bit:
+    set pins 1 [5]          # the microphone puts out the next bit
+    in pins 1 [3]
+    set pins 0 [8]
+    jmp x-- bit
+    push
+    jmp y-- word
+stop:
+    jmp stop
+.end

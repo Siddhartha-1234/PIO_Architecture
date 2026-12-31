@@ -54,6 +54,9 @@ python runtime/run_image.py out/mine.image.json --port COM18 --push 0:A5C3 --rea
 |---|---|
 | `uart`, `spi_controller`, `spi_controller_cpha1`, `spi_target`, `spi_target_cpha1`, `i2c` | the required protocols as programs. The two SPI files cover modes 0/2 and 1/3 |
 | `ws2812`, `onewire`, `ps2`, `jtag`, `swd`, `can` | protocols with exact times, open-drain lines, foreign clocks, CRC, arbitration |
+| `hdlc`, `i3c`, `sd_card`, `unio` | HDLC in both directions; an I3C broadcast command; the command line of an SD card; a memory on one wire |
+| `hx711`, `sht1x`, `biss_c`, `quadrature`, `pdm`, `camera`, `i2s` | sensors, encoders, a microphone, a camera bus, sound output |
+| `nec`, `sirc`, `rc5`, `sent`, `cec` | codes made of pulse lengths. They receive one frame after the other |
 | `usb_device` | a USB low-speed device, 1.5 Mbit/s. It needs a host that keeps answering: `runtime/usb_mouse.py` with the ESP32 |
 | `uart_loop`, `spi_a5`, `sensor_poll`, `ssi_encoder` | timers and shifters only, no program |
 | `uart_to_spi`, `bridge_loop` | a program, the queue route and a shifter together |

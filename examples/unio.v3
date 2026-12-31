@@ -1,0 +1,28 @@
+# UNI/O, the one-wire bus of the Microchip 11AA/11LC memories, 10 kbit/s. The line needs a pull-up.
+# Manchester code: a bit is two halves of 50 us, 1 = low then high. The program sends half bits and reads the line in the middle of each one.
+# The host builds the frame and finds the answers in the samples.
+#
+# TX0: half bits, first one in the highest bit, 1 = let the line go, 0 = pull it low. RX0: the same number of samples, 16 in a word.
+# Let the line go (1) wherever the memory answers. The next word must be in TX0 in time, so fill the queue and read RX0 while the frame runs.
+target shared60
+let TICK = 1us
+pin SCIO 0 opendrain
+
+program sm0 tick=TICK set=SCIO in=SCIO out_shift=left in_shift=left
+    pull
+half:                       # every way through this loop takes 50 us
+    out y 1
+    jmp y-- release
+    set pindirs 1 [20]      # 0: pull low
+    jmp sample
+release:
+    set pindirs 0 [21]
+sample:
+    in pins 1 [10]
+    jmp !osre more [11]
+    push
+    pull
+    jmp half
+more:
+    jmp half [2]
+.end

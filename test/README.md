@@ -20,6 +20,7 @@ One file only: `make -B COCOTB_TEST_MODULES=test_examples`. With the IHP model o
 | `test_usb.py` | the compiled USB device, against a PC written from the USB rules: address, descriptors, mouse reports, damaged packets. The host is the C code of the ESP32, so this test needs gcc |
 | `test_units.py` | compiled statements for the units: parallel receiver, match with numbers, packing, replay, frame monitor, Manchester, line stream, `do=` |
 | `test_ethernet.py` | a program receives 10 Mbit/s Ethernet from a sender with its own clock, and while the chip sends |
+| `test_devices.py` | sixteen more compiled protocols, each against a model of the device: HX711, I2S, PDM, BiSS C, SHT1x, UNI/O, I3C, SD card, camera, quadrature, HDLC, four infrared and CEC codes, SENT |
 | `test_latency.py` | the reaction times in `docs/architecture.md`, counted in clocks at the pins |
 | `test_packets.py` | compiled packets (Ethernet frame, CRC-8), counters, guards |
 | `test_images.py`, `test_heldout.py` | more compiled examples, the loader and its refusals, the SSI encoder |

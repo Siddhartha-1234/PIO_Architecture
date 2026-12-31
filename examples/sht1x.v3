@@ -1,0 +1,74 @@
+# Sensirion SHT10, SHT11, SHT15 (temperature and humidity). Two wires that look like I2C and are not. DATA needs a pull-up of 4.7 kOhm.
+# The chip checks the CRC-8. The sensor sends it with the bits in the opposite order, so the program turns its own CRC round and compares.
+#
+# TX0: the command in the high byte (03xx: temperature, 05xx: humidity). RX0: the reading, only if the CRC is right.
+# Error 2 = wrong CRC, error 8 = no sensor. One reading for each start. The status register must have its value after power-up (0).
+# Run:  python runtime/run_image.py out/sht1x.image.json --port COM18 --push 0:0300 --read 0
+target shared60
+let TICK = 1us
+pin DATA 0 opendrain
+pin SCK 9 out
+
+program sm0 tick=TICK out=SCK set=DATA in=DATA jmp_pin=DATA out_shift=left in_shift=left crc=8:0x31:0 crc_pins far
+    set pindirs 0           # start: DATA falls and rises again around a low SCK
+    mov pins ~null [9]
+    set pindirs 1 [4]
+    mov pins null [9]
+    mov pins ~null [4]
+    set pindirs 0 [4]
+    mov pins null [9]
+    pull                    # the command
+    crc start
+    set x 7
+command:
+    out y 1
+    jmp !y send0
+    set pindirs 0 [8]
+    jmp send
+send0:
+    set pindirs 1 [9]
+send:
+    mov pins ~null [9]
+    in pins 1               # what is on the wire goes into the CRC
+    mov pins null [7]
+    jmp x-- command
+    set pindirs 0 [9]       # the sensor answers with 0. Tested with JMP PIN, so it does not go into the CRC
+    mov pins ~null [9]
+    jmp pin nobody
+    mov pins null [31]
+    wait 0 pin DATA         # measuring takes up to 320 ms
+    set y 1                 # two bytes
+byte:
+    set x 7
+data:
+    mov pins ~null [9]
+    in pins 1
+    mov pins null [8]
+    jmp x-- data
+    set pindirs 1 [4]       # we answer with 0
+    mov pins ~null [9]
+    mov pins null [4]
+    set pindirs 0 [9]
+    jmp y-- byte
+    mov osr isr             # the reading waits here until it is checked
+    mov y ::crc             # our CRC, turned round
+    mov isr null
+    set x 7
+check:
+    mov pins ~null [9]
+    in pins 1
+    mov pins null [8]
+    jmp x-- check
+    mov pins ~null [9]      # no answer from us: the end
+    mov pins null [9]
+    mov x isr
+    jmp x!=y wrong
+    mov isr osr
+    push
+stop:
+    jmp stop
+wrong:
+    error 2
+nobody:
+    error 8
+.end

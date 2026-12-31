@@ -9,8 +9,8 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | Check | Result |
 |---|---|
 | Lint, Verilator `-Wall` | no message |
-| Tests through the pins of the chip, 60 MHz | **173 of 173 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
-| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 27 tests of compiler, datasheet, USB and Ethernet were written) |
+| Tests through the pins of the chip, 60 MHz | **192 of 192 pass** (SIM, 1 Jan 2027). 4 of them check nothing: they belong to blocks that this chip does not have |
+| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 46 tests of compiler, datasheet, USB, Ethernet, reaction times and devices were written) |
 | Random programs, settings and pins against a Python model, every register in every clock | equal: the two standard runs, and 12 more with other seeds (SIM) |
 | Formal proofs, `formal/run.sh` | 6 of 6 pass (31 Dec 2026). Event bank and pin owner for any length, timer for 40 clocks, queue route for 20 clocks |
 | Block tests, `test/unit_*/run.sh` | 8 of 8 pass (SIM, 31 Dec 2026) |
@@ -29,7 +29,8 @@ What was checked on the submitted chip, how, and what is still weak. SIM = simul
 | From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, USB, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_usb.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
 | Parallel receiver, match with numbers, packing, replay, frame monitor, Manchester unit, line stream, counter and timer restart of an instruction | from the text to the pins (SIM): `test_units.py`, 13 tests. Ten errors were put into the compiler on purpose, one at a time: all ten were found |
 | Receiving Ethernet with a program | `test_ethernet.py`, 4 tests (SIM): frames of 64 to 1518 bytes, 9.6 us apart, from a sender with its own clock (100 ppm off, every edge up to 8 ns early or late) and a CRC from zlib; 40 short frames with the same edges and up to 1000 ppm; a start in the middle of a frame, a wrong bit, a full queue; sending and receiving at once. With 10 ns some frames are lost (33 of 40 came through). As a control, the same program with one clock more or less of waiting loses most frames already at 6 ns |
-| Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, USB, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
+| Sixteen more protocols from the text to the pins | `test_devices.py`, 16 tests (SIM), each with a model of the device: right data, and damaged data, a missing device or a clock that is off where the protocol has that. Slow protocols run up to 100 times faster than in real life: chip and model together, with the same program words |
+| Examples against the programs that passed on the board | same words and settings for 19 protocols, compiled for `v31_eth60` ([list](board_results.md)). Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet, NEC has more reserve between its two words. The infrared codes SIRC and RC5, CEC and SENT are other programs than on the board. The check needs the FPGA project |
 | The Ethernet and CRC-8 packets | the settings are the same as those of `test/packet_image.py`, which passed on the board |
 
 The compiled files themselves have not run on the board, except the UART to SPI bridge (card 34).
@@ -53,6 +54,8 @@ the second one worked (SIM). DHT22 itself was not new to us: a card that only li
 | Chip | Hold time at the SRAM pins missed in several layouts | timing analysis. [How it was solved](shared_layout.md) |
 | CAN program | The acknowledge was 125 clocks long on a long bus: the receiver followed its own edge | bus model |
 | Loader | `read()` stopped at the first empty queue and lost a word that came later in the same transfer | SSI trial |
+| NEC infrared program, also the one on the board | The work between the two words took as long as the shortest pulse allows. A remote with a clock 4 % too fast was not understood when bit 16 was 0 | `test_devices.py` |
+| SENT program, before it was published | A long number was taken for the start of a frame, and the text promised 5 % clock tolerance where 1 % is right | `test_devices.py` |
 | Compiler example `sync_receive` | A clock edge from before the select signal added a false bit | review, then a stricter test |
 | Datasheet | The bytes of the SPI example were for the old 48 MHz clock | reading. Now `test/test_datasheet.py` runs the printed bytes |
 | Block tests | Three of them had not been run since the program memory moved into SRAM, and failed. The benches were out of date, not the chip | running everything again for this page |

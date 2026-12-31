@@ -1,0 +1,22 @@
+# Infrared remote control, Philips RC5. RXD is the output of a 36 kHz receiver: high at rest, low = light.
+# RX0 gets one word for each frame, 14 bits: 2 start bits, toggle, device in bits 10..6, command in bits 5..0.
+# Manchester code: a bit is two halves of 889 us, and light in the second half is a 1. The program finds the first edge and then looks into the
+# second half of each bit. It does not follow the clock of the remote: over the 13 bits an error of 1.5 % is allowed.
+# Run:  python runtime/run_image.py out/rc5.image.json --port COM18 --read 0
+target shared60
+let TICK = 88.9us
+pin RXD 15 in
+
+program sm0 tick=TICK in=RXD in_shift=left
+start:
+    mov isr ~null
+    set x 13
+    wait 1 pin RXD
+    wait 0 pin RXD [4]      # the middle of the first bit, then half of a half
+bit:
+    in pins 1
+    jmp x-- bit [18]        # 20 ticks for a bit
+    mov isr ~isr            # light is low
+    push
+    jmp start
+.end

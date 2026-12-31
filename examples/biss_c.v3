@@ -1,0 +1,45 @@
+# BiSS C, position encoders with a clock pair (MA) and a data pair (SLO). The chip makes the clock, 50 kHz here, and checks the inverted CRC-6.
+# One frame for each start: 26 bits of position, error, warning and CRC, after the start bit and one bit "CDS".
+# RX0 gets 35 bits: CDS and 15 bits, 16 bits, then the last 3 bits (in bits 2..0). The third word comes only if the CRC is right.
+# A wrong CRC gives error 2. Another length of the position needs other loop counts (x and y below): 34 = 2 x 17 bits here.
+# Encoders use RS-422 levels: a transceiver is needed. The next frame: loader.again(), or write setting 4 = 0 while the machine is stopped.
+target shared60
+let TICK = 1us
+pin MA 9 out
+pin SLO 16 in
+
+program sm0 tick=TICK set=MA in=SLO jmp_pin=SLO in_shift=left autopush=16 crc=6:0x03:0:inverted crc_pins
+    set pins 1 [31]
+    wait 1 pin SLO          # the encoder is ready
+    set pins 0 [9]
+ack:                        # the encoder answers with 0 while it measures
+    set pins 1 [9]
+    set pins 0 [8]
+    jmp pin ack
+begin:                      # then the start bit, 1
+    set pins 1 [9]
+    set pins 0 [8]
+    jmp pin cds
+    jmp begin
+cds:
+    mov isr null            # a refused frame may have left bits
+    set pins 1 [9]
+    set pins 0 [7]
+    in pins 1
+    crc start               # the CRC covers what follows
+    set y 1
+half:
+    set x 16
+bit:
+    set pins 1 [9]
+    set pins 0 [7]
+    in pins 1
+    jmp x-- bit
+    jmp y-- half
+    crc check
+    push
+.error
+    set pins 1              # the clock rests at 1
+stop:
+    jmp stop
+.end

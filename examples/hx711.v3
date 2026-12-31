@@ -1,0 +1,30 @@
+# HX711, the 24-bit converter in most scales. The chip makes the clock and waits for "ready" (DOUT low).
+# RX0 gets two words for each sample: bits 23..8, then bits 7..0. The number is signed (two's complement).
+# 25 clocks choose channel A with gain 128 for the next sample. For 26 or 27 (channel B gain 32, channel A gain 64) repeat the two "gain" lines.
+# The clock must never stay high for 60 us, or the HX711 goes to sleep: so the program only waits for the host while the clock is low.
+# Run:  python runtime/run_image.py out/hx711.image.json --port COM18 --read 0
+target shared60
+let TICK = 1us
+pin SCK 9 out
+pin DOUT 16 in
+
+program sm0 tick=TICK set=SCK in=DOUT in_shift=left
+    wait 0 pin DOUT         # a sample is ready
+    set x 15
+high:
+    set pins 1 [9]          # the HX711 puts out the next bit, highest first
+    in pins 1
+    set pins 0 [8]
+    jmp x-- high
+    push                    # bits 23..8
+    set x 7
+low:
+    set pins 1 [9]
+    in pins 1
+    set pins 0 [8]
+    jmp x-- low
+    push                    # bits 7..0
+    set pins 1 [9]          # gain
+    set pins 0 [9]          # gain
+    wait 1 pin DOUT         # the HX711 is working on the next sample
+.end

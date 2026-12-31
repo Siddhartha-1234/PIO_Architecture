@@ -1,0 +1,56 @@
+# SD card in its own mode (not SPI): sends commands and takes the answers on the CMD line. Enough to wake a card up. CMD needs a pull-up.
+# The clock is 45 kHz. Data blocks on DAT0 to DAT3 are not in this program.
+#
+# TX0: four words for each command. First: number of answer bits - 1 (47 for most), 0 = no answer.
+#      Then the 48 bits of the command with its CRC-7, highest first, INVERTED (1 = pull CMD low).
+# RX0: the answer, 48 bits in three words. If no card answers, the clock runs on and nothing comes: reset the machine.
+# A new card wants 74 clocks first: send 0,0,0,0 twice.
+# Example, wake up (CMD0) and ask for the voltage (CMD8, 1AA):
+#   --push 0:0,0,0,0,0,0,0,0,0,BFFF,FFFF,FF6A,2F,B7FF,FFFE,5578 --read 0      the answer 0800 0001 AA13 repeats 1AA
+target shared60
+let TICK = 1us
+pin CMD 0 opendrain
+pin CLK 8 out
+
+program sm0 tick=TICK out=CMD set=CLK in=CMD jmp_pin=CMD out_shift=left in_shift=left
+command:
+    pull                    # length of the answer
+    mov y osr
+    set x 2
+word:
+    pull
+send:
+    out pindirs 1 [9]       # CMD changes while the clock is low
+    set pins 1 [9]
+    set pins 0
+    jmp !osre send
+    jmp x-- word
+    mov osr null
+    out pindirs 1           # let CMD go
+    jmp !y gap
+hunt:
+    set pins 1 [9]          # clock until the card pulls CMD low: the first bit of the answer
+    set pins 0 [9]
+    jmp pin hunt
+answer:
+    set x 15
+bit:
+    set pins 1 [9]
+    in pins 1
+    set pins 0 [8]
+    jmp y-- next
+    jmp last
+next:
+    jmp x-- bit
+    push
+    jmp answer
+last:
+    push
+gap:
+    set x 7                 # 8 clocks before the next command
+clocks:
+    set pins 1 [9]
+    set pins 0 [9]
+    jmp x-- clocks
+    jmp command
+.end

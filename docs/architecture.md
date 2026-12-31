@@ -19,12 +19,12 @@ This is the real layout, 1.72 x 0.71 mm. Each dot is a cell, coloured by the blo
 
 | Block | Verilog | Share of the cell area | What it is for |
 |---|---|---|---|
-| Two state machines | `pio_sm.v` | 19.4 % | run the programs. 64 instructions, X, Y, two shift registers, a clock divider with a fraction |
+| Two state machines | `pio_sm.v` | 18.5 % | run the programs. 64 instructions, X, Y, two shift registers, a clock divider with a fraction |
 | Program memory | `prog_mem.v` | 11.7 % | four SRAMs of 64 x 16 bits: for each machine one with instructions, one with guards |
 | Guards | `guard_unit.v` | 4.3 % | picks 8 of 64 events and combines them into 7 conditions |
 | Line units, one in each machine | `pio_line.v` | 3.4 % | a bit clock that follows the sender, NRZI, bit stuffing (USB, CAN, HDLC), a CRC of 1 to 16 bits |
 | Queues | `fifo.v` | 8.2 % | 8 words of 16 bits in each direction for each machine |
-| Pins and filters | `pio_pins.v`, `pin_filter.v`, `pin_owner.v` | 3.7 % | synchronise the inputs, remove spikes of up to 6 clocks, one owner for each output |
+| Pins and filters | `pio_pins.v`, `pin_filter.v`, `pin_owner.v` | 4.6 % | synchronise the inputs, remove spikes of up to 6 clocks, one owner for each output |
 | Timers and deadline | `flex_timer.v`, `trigger_mux.v`, `deadline.v` | 8.3 % | 2 timers for bursts of clock pulses, delays, PWM and time stamps; one period that never drifts |
 | Shifters | `flex_shifter.v` | 4.0 % | 2 shifters between a queue and a pin, with a timer or with a clock from outside |
 | Logic tables | `flex_lut.v` | 1.6 % | 4 tables with 4 inputs and one stored bit each |
@@ -34,7 +34,7 @@ This is the real layout, 1.72 x 0.71 mm. Each dot is a cell, coloured by the blo
 | Route | `fifo_route.v` | 3.8 % | moves words from one machine to the other, packs and unpacks bytes, repeats a queue |
 | Line stream | `line_stream.v` | 1.7 % | lets a queue use a line unit without a program |
 | Packet sender, Manchester, CRC | `manch.v`, `frame_crc.v` | 8.2 % | sends a prefix, data, padding and a CRC of up to 32 bits; or codes and decodes Manchester; or checks the CRC of a foreign frame |
-| SPI host, settings | `spi_host.v`, `v3_config.v`, `debug_ctrl.v`, `irq_service.v` | 16.7 % | commands, check of all settings, status, debugger |
+| SPI host, settings | `spi_host.v`, `v3_config.v`, `debug_ctrl.v`, `irq_service.v` | 16.6 % | commands, check of all settings, status, debugger |
 
 The sources also contain a sequencer, pulse units, an unused frame buffer and more timers. They are switched off by the constants at the top of `tt_um_SiddMadeUp_pio.v`, because they do not
 fit ([below](#what-was-left-out)). Software can ask the chip what is there (command `10`).

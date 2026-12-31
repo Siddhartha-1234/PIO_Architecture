@@ -25,7 +25,7 @@ BLOCKS = {
     "counters": ("#ff9f1c", "Counters", .205, .80), "compare": ("#8a1c4a", "Compare", .50, .585), "stream": ("#b36ae2", "Line stream", .485, .40),
     "pins": ("#111111", "Pins, filters", .24, .045), "host": ("#a3aab5", "SPI host, settings", .58, .76),
 }
-RULES = [(r"g_sm\[\d\]\.u_sm\.u_line", "line"), (r"g_sm\[0\]\.u_sm", "sm0"), (r"g_sm\[1\]\.u_sm", "sm1"), (r"g_sm\[\d\]\.u_[tr]xq", "queues"),
+RULES = [(r"g_sm\[\d\]\.u_sm\.pins_in", "pins"), (r"g_sm\[\d\]\.u_sm\.u_line", "line"), (r"g_sm\[0\]\.u_sm", "sm0"), (r"g_sm\[1\]\.u_sm", "sm1"), (r"g_sm\[\d\]\.u_[tr]xq", "queues"),
          (r"u_v3\.(g_mc|u_frame_crc)", "packet"), (r"u_v3\.(u_route|moves)", "route"), (r"u_v3\.g_ln", "stream"), (r"u_v3\.(g_tim|t\w*|count$|u_dl|ddl)", "timers"),
          (r"u_v3\.g_shf", "shifters"), (r"u_v3\.g_guard", "guards"), (r"u_v3\.g_cnt", "counters"), (r"u_v3\.u_cmp", "compare"), (r"u_v3\.(u_lut|lut)", "tables"),
          (r"u_mem|imem_|rb_", "memory"), (r"u_v3\.(edges|u_ev|ev$)", "events"), (r"clknet|net\d|_\d", None), (r"u_pins|flt_len|raw_in", "pins"), (r"", "host")]

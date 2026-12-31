@@ -1,0 +1,49 @@
+# Quadrature encoder (motor or knob): two signals A and B, a quarter turn apart. The chip counts every edge, up and down.
+# Two bits "before" and two bits "now" make an address from 0 to 15, and the program jumps there: a table with one line for each case.
+# RX0 always holds recent positions (16 bits, signed). Read until the queue is empty and use the last one.
+# Flag 0 is set when both signals changed at once: a step was lost.
+# Run:  python runtime/run_image.py out/quadrature.image.json --port COM18 --read 0
+target shared60
+pin A 15 in
+pin B 16 in
+
+program sm0 in=A in_shift=left
+    jmp report              # 0000  nothing changed
+    jmp down
+    jmp up
+    jmp lost
+    jmp up
+    jmp report              # 0101
+    jmp lost
+    jmp down
+    jmp down
+    jmp lost
+    jmp report              # 1010
+    jmp up
+    jmp lost
+    jmp up
+    jmp down
+    jmp report              # 1111
+report:
+    mov isr y               # y is the position
+    push noblock
+    out isr 2               # before
+    in pins 2               # now
+    mov osr isr
+    mov pc isr
+up:
+    mov y ~y                # y + 1 = ~(~y - 1)
+    jmp y-- up2
+up2:
+    mov y ~y
+    jmp report
+down:
+    jmp y-- report
+    jmp report
+lost:
+    irq 0
+    jmp report
+start:
+    in pins 2
+    mov osr isr
+.end

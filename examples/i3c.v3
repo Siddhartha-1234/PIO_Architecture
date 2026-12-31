@@ -1,0 +1,39 @@
+# I3C controller for the first message on a bus: START, broadcast address 7E, a common command, STOP. Both lines need pull-ups.
+# All bits are sent open-drain at 100 kHz, as I3C does it in this phase. The fast push-pull phase (12.5 MHz) and in-band interrupts are not here.
+#
+# TX0: segments of two words. First: bit 15 = STOP after this segment, bits 14..0 = number of bits - 1.
+#      Second: the bits, highest first, INVERTED (1 = pull SDA low).
+# RX0: one word for each segment, the bits seen on SDA.
+# Example, reset all addresses (RSTDAA, 06): address 7E for writing and a place for the answer, then the command and its parity bit
+#   --push 0:8,0300,8008,F900 --read 0      the first answer 01F8 has a 0 in its last bit: somebody is there
+target shared60
+let TICK = 1us
+pin SDA 0 opendrain
+pin SCL 1 opendrain
+
+program sm0 tick=TICK out=SDA set=SCL in=SDA out_shift=left in_shift=left
+    set pindirs 0 [9]       # SCL high
+    mov osr ~null
+    out pindirs 1 [4]       # START: SDA falls while SCL is high
+    set pindirs 1 [4]
+segment:
+    pull
+    out y 1                 # STOP after this one?
+    out x 15
+    pull
+bit:
+    out pindirs 1 [4]
+    set pindirs 0 [3]
+    in pins 1
+    set pindirs 1 [3]
+    jmp x-- bit
+    push
+    jmp !y segment
+    mov osr ~null           # STOP: SDA rises while SCL is high
+    out pindirs 1 [4]
+    set pindirs 0 [4]
+    mov osr null
+    out pindirs 1 [9]
+stop:
+    jmp stop
+.end

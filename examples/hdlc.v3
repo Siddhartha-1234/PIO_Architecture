@@ -1,0 +1,84 @@
+# HDLC frames in both directions at once, 100 kbit/s, no clock wire: the framing of X.25, PPP, AX.25 and many industrial links.
+# The line unit puts in and takes out the 0 after five 1s, the CRC unit makes and checks the FCS-16. The program does the flags (7E).
+#
+# Send, TX0: number of bits - 1, then the bits, first one in the highest place (HDLC sends the lowest bit of a byte first). RX0 gets a word when the frame is out.
+# Receive, RX1: a word for each byte (byte in bits 15:8, with the two bytes of the FCS), then one word: 1 = good, 2 = wrong FCS, 3 = broken off.
+# The line rests at 1. Addresses and frame numbers are left to the host.
+target shared60
+pin TXD 8 out
+pin RXD 15 in
+
+program sm0 set=TXD in=RXD out_shift=left autopull=16 line=TXD bit_rate=100kHz sample=50% stuff=hdlc crc=16:0x1021:0xFFFF:inverted
+start:
+    set pins 1
+next:
+.wrap_target
+    pull                    # number of bits - 1
+    out x 16
+    line tx
+    wait bit
+    set pins 0              # flag 01111110, sent by hand: no stuffing in it
+    set y 5
+one:
+    wait bit
+    set pins 1
+    jmp y-- one
+    wait bit
+    set pins 0
+    crc start
+bit:
+    out line 1
+    jmp x-- bit
+    mov osr ~crc
+    out line 16             # FCS
+    wait bit
+    set pins 0              # flag
+    set y 5
+end:
+    wait bit
+    set pins 1
+    jmp y-- end
+    wait bit
+    set pins 0
+    wait bit
+    set pins 1
+    mov isr null
+    push                    # tell the host
+    jmp next
+.end
+
+program sm1 in=RXD jmp_pin=RXD line=RXD bit_rate=100kHz sample=50% resync stuff=hdlc crc=16:0x1021:0xFFFF:inverted
+hunt:
+    wait 0 pin RXD
+    line rx
+frame:
+    crc start
+    mov isr null
+    set y 0
+byte:
+    in line 8               # stops with an error at a sixth 1: a flag or the end
+    push
+    mov y crc
+    jmp byte
+.error
+    line rx
+    wait bit
+    jmp pin broken          # a seventh 1
+    jmp !y frame            # nothing since the last flag
+    ldi x 0x1D0F            # what the CRC unit holds after a good frame
+    jmp x!=y wrong
+    set x 1
+    jmp give
+wrong:
+    set x 2
+give:
+    mov isr x
+    push
+    jmp frame
+broken:
+    jmp !y hunt
+    set x 3
+    mov isr x
+    push
+    jmp hunt
+.end

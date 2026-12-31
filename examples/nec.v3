@@ -1,0 +1,53 @@
+# Infrared remote control, NEC code (most cheap remotes). RXD is the output of a receiver such as TSOP38238 or VS1838B: high at rest, low = light.
+# RX0 gets two words for each press: {~address, address}, {~command, command}. The host checks that the halves are opposite.
+# While the button is held down the remote sends a short repeat code: one word FFFF.
+# A frame that breaks off is thrown away (error 1 is reported) and the program goes on.
+# Run:  python runtime/run_image.py out/nec.image.json --port COM18 --read 0
+target shared60
+let TICK = 56.25us
+pin RXD 15 in
+
+program sm0 tick=TICK in=RXD jmp_pin=RXD timeout=53
+idle:                       # 10 ticks are 562.5 us, the unit of this code
+    wait 1 pin RXD
+    wait 0 pin RXD          # a burst of light begins
+    set x 2 [31]
+long:
+    jmp x-- long [31]       # 7.2 ms
+    jmp pin idle            # dark again: this was no start mark (9 ms)
+    wait 1 pin RXD
+    set x 1 [22]
+gap:
+    jmp x-- gap [10]        # 2.6 ms
+    jmp pin frame           # still dark: 4.5 ms, a frame follows
+    mov isr ~null           # 2.25 ms: repeat code
+    push
+    jmp idle
+frame:
+    set y 1                 # two words
+    set x 15
+bit:
+    wait 0 pin RXD timed
+    wait 1 pin RXD timed [14]
+sample:
+    in pins 1               # 844 us later: still dark = 1, light = 0
+    jmp x-- bit
+    wait 0 pin RXD timed    # the work between the words is done during the next burst
+    jmp !y done
+    mov osr isr
+    set x 15
+    jmp y-- second
+second:                     # this work can end up to 2 ticks after the burst, so the wait is 2 ticks shorter
+    wait 1 pin RXD timed [11]
+    jmp sample
+done:                       # both words are there: now the host gets them
+    mov x isr
+    mov isr osr
+    push
+    mov isr x
+    push
+    jmp idle
+.error
+    mov isr null
+    jmp idle
+.end
