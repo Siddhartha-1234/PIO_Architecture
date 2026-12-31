@@ -1,4 +1,4 @@
-# A programmable chip for serial protocols
+# Edgewise: a programmable chip for serial protocols
 
 **This chip has no UART, SPI or I2C block. You load a small program over SPI, and the chip speaks that protocol.** A new protocol is a new text file, not new
 silicon. It is made for the Jane Street protocol emulator competition: Tiny Tapeout, IHP CMOS5L, 8x4 tiles, 60 MHz.
@@ -129,6 +129,8 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 
 ## What is inside
 
+**[The architecture page](docs/architecture.md)**: a map of the real layout, how an instruction runs, reaction times, and why the chip is built this way.
+
 ```text
                       +-----------------------------------------------+
  host --SPI--> loader |  SM0: 64 instructions + guards (2 SRAMs)      |--> pins 0-7    in and out
@@ -169,7 +171,7 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 | [examples/](examples), [tools/v3c/](tools/v3c), [runtime/](runtime) | protocol texts, compiler, loader |
 | [test/](test), [formal/](formal) | tests and formal proofs |
 | [fpga/](fpga) | board guide, bitstream, ESP32 sketch |
-| [docs/](docs) | [datasheet](docs/info.md), [instructions](docs/isa.md), [compiler](docs/v3c.md), [blocks without a program](docs/v3.md), [guards and counters](docs/v31.md), [packet sender](docs/shared.md), [verification](docs/verification.md), [layout](docs/shared_layout.md), [how to build the GDS](docs/gds.md), [older versions](docs/history/README.md) |
+| [docs/](docs) | **[architecture](docs/architecture.md)**, [datasheet](docs/info.md), [instructions](docs/isa.md), [compiler](docs/v3c.md), [blocks without a program](docs/v3.md), [guards and counters](docs/v31.md), [packet sender](docs/shared.md), [verification](docs/verification.md), [layout](docs/shared_layout.md), [how to build the GDS](docs/gds.md), [older versions](docs/history/README.md) |
 
 ## Team
 
