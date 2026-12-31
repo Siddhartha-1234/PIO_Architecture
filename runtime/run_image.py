@@ -3,6 +3,7 @@
 
     python runtime/run_image.py out/spi_a5.image.json --port COM18 --lab path/to/proto_lab/lab --push 1:A5,71 --read 1
     ... --dry-run            print the SPI transactions, no hardware
+    ... --bytes 0:68656C6C6F data for a packet, in the order in which it is sent
 """
 
 import argparse
@@ -63,6 +64,7 @@ def main():
     ap.add_argument("--lab", default=os.path.join(HERE, "..", "..", "fpga", "proto_lab", "lab"), help="folder with bridge.py")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--push", action="append", default=[], metavar="QUEUE:HEX,HEX", help="words to send before the start")
+    ap.add_argument("--bytes", action="append", default=[], metavar="QUEUE:HEX", help="the same as bytes: two in a word, the first one low")
     ap.add_argument("--read", type=int, action="append", default=[], metavar="QUEUE", help="read this queue at the end")
     ap.add_argument("--wait", type=float, default=0.2, help="seconds to run")
     o = ap.parse_args()
@@ -78,12 +80,22 @@ def main():
         from bridge import Bridge
         xfer = Bridge(o.port).xfer
     preload = {int(q): [int(w, 16) for w in ws.split(",")] for q, ws in (p.split(":") for p in o.push)}
+    for q, text in (p.split(":") for p in o.bytes):
+        data = bytes.fromhex(text)
+        preload.setdefault(int(q), []).extend(int.from_bytes(data[i:i + 2], "little") for i in range(0, len(data), 2))
+    packet = any(a == 0x0D05 and v >> 15 for a, v in img["v3"])
     try:
         old = loader.run_sync(loader.bring_up(img, preload), xfer)
         print("state before the load:", {k: v for k, v in old.items() if v and not k.startswith("reg")})
         time.sleep(0 if o.dry_run else o.wait)
         for q in o.read:
             print(f"RX{q}:", " ".join(f"{w:04X}" for w in loader.run_sync(loader.read(q), xfer)))
+        if packet and not o.dry_run:
+            r = loader.run_sync(loader.packet_result(), xfer)
+            print("packet:", "sent" if r["sent"] else "NOT sent" if not r["ran_dry"] else "stopped, the queue ran dry", r)
+        for i in (0, 1):
+            if not o.dry_run and any(a == 0x900 + 8 * i for a, _ in img["v3"]):
+                print(f"counter {i}:", loader.run_sync(loader.read_v3(loader.ST[f"counter{i}"]), xfer))
         end = loader.run_sync(loader.finish(img), xfer)
         print("state at the end:", {k: v for k, v in end.items() if v and not k.startswith("reg")})
     except loader.LoadError as e:

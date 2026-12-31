@@ -1,0 +1,19 @@
+# Counts pulses on I (up) and J (down) without the host. At 100 more ups than downs FULL goes high.
+# The host can read the count at any time: SPI 12 81 02 00 00.
+target shared60
+clock 60MHz
+let END = 100
+pin I 15 in
+pin J 16 in
+pin FULL 10 out
+edge up I rise
+edge down J rise
+counter pulses up=up down=down start=0 end=END
+guard 1 event=pulses.end sticky
+
+program sm0 set=FULL
+    set pins 0
+    set pins 1 guard=1:consume
+halt:
+    jmp halt
+.end

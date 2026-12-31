@@ -5,7 +5,7 @@
 # bit first, 16 in a word. A slot with 1 also reads, so reading is sending FFFF. Samples come back 16 in a word.
 # The word after the check arrives only if the CRC is right. A wrong CRC stops the program with error 2.
 # Example, READ ROM:  --push 0:1C,33,FD,FFFF,FFFF,FFFF,FFFF,2 --read 0
-target v31_eth60
+target shared60
 pin DQ 0 opendrain
 
 program sm0 tick=1us set=DQ in=DQ autopush=16 autopull=16 crc=8:0x31:0 crc_pins

@@ -8,7 +8,8 @@ SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
 
 | Check | Result |
 |---|---|
-| Wrong descriptions, `tools/test_v3c.py` | 96 of 96 refused with the expected message |
+| Wrong descriptions, `tools/test_v3c.py` | 148 of 148 refused with the expected message (31 Dec 2026) |
+| Packets, counters and guards from the text to the pins, 60 MHz, `test_packets.py` | 6 of 6 (SIM). The settings of the Ethernet frame and of the CRC-8 packet are the same as in `test/packet_image.py`, which passed on the FPGA board. The compiled versions have not run on the board. Not part of the gate-level tests |
 | Damaged examples, same file | 60,000 random ones: no crash, and everything accepted passes the second checker |
 | Examples against the programs that passed on the board (`compiler/tests/test_cards.py`, needs the FPGA repository) | same words and settings at 48 and 60 MHz for UART, SPI (all modes, both roles), I2C, 1-Wire, PS/2, JTAG and SWD. Known differences: CAN has two more words that set its output to 1 before anything else, WS2812 has the times of the data sheet |
 | From the text to the pins, 60 MHz, `test_images.py`, `test_heldout.py`, `test_examples.py` | 13 of 13 (SIM). `test_examples.py` is not part of the gate-level tests |

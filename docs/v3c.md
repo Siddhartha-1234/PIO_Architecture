@@ -22,7 +22,7 @@ for each machine. Pins 0-7 go both ways, 8-14 are outputs, 15-19 are inputs. One
 **3. Otherwise write a program.** Start with the smallest thing that moves a pin. This sends 16 bits with a clock:
 
 ```
-target v31_eth60
+target shared60
 pin DATA 8 out
 pin CLK 9 out
 
@@ -57,6 +57,9 @@ python runtime/run_image.py out/mine.image.json --port COM18 --push 0:A5C3 --rea
 | `uart_loop`, `spi_a5`, `sensor_poll`, `ssi_encoder` | timers and shifters only, no program |
 | `uart_to_spi`, `bridge_loop` | a program, the queue route and a shifter together |
 | `spi_sideset` | SPI in two instructions |
+| `ethernet`, `packet_crc8` | the packet sender: a 10 Mbit/s Ethernet frame, and a packet of our own. No program |
+| `packet_then_flag`, `pulse_counter`, `sync_receive` | guards and counters: a program waits for the end of a packet, for a count, or receives 6 MHz with one instruction |
+| `tlc5947` | a LED driver with 24 x 12 bits |
 
 ## Statements
 
@@ -64,7 +67,7 @@ One statement per line, `#` starts a comment. Quantities need a unit: `1MHz`, `1
 
 | Statement | Meaning |
 |---|---|
-| `target v31_eth60` | which chip (`targets/*.json`): `v31_eth60` (60 MHz, the submission), `v3_compact` and `v3_b1` (48 MHz), `v21`. `--target` replaces it |
+| `target shared60` | which chip (`targets/*.json`): `shared60` (60 MHz, the submission), `v31_eth60` and `v32_eth60` (60 MHz, before it), `v3_compact` and `v3_b1` (48 MHz), `v21`. `--target` replaces it |
 | `let NAME = value` | a constant. Every later whole word `NAME` becomes the value. `-D NAME=value` replaces it |
 | `clock 60MHz` | optional, checked against the target |
 | `pin NAME number in / out / inout / opendrain [shared]` | names a pin. `shared`: both programs may drive it |
@@ -83,9 +86,46 @@ One statement per line, `#` starts a comment. Quantities need a unit: `1MHz`, `1
 
 A timer rate that is not a whole number of clocks uses the fraction of the timer (60 MHz chip): the average is exact, and half periods differ by one clock.
 
-**Only on the `shared60` target** (version 3.2, shared path): `baud=`, `tick=` and `tick_rate=` of a program also use a fraction, so 115200 baud is met exactly on average.
-A guard lets an instruction wait for an event: `guard 1 event=20 level=1` describes row 1 (rows 1 to 7, one event each), and `set pins 1 guard=1` waits until it is true.
-`guard=` is the last thing on the line, after a delay or side value. Example: `examples/shared60_guard.v3`. Event numbers: `docs/v31.md`.
+## Only on the `shared60` target
+
+`baud=`, `tick=` and `tick_rate=` of a program also use a fraction, so 115200 baud is met exactly on average.
+
+| Statement | Meaning |
+|---|---|
+| `packet NAME pin= rate= bytes= crc= [pin_n= data= prefix= queue= one=rise/fall tolerance=]` | sends prefix, data, zeros and CRC, Manchester coded |
+| `guard ROW event=a,!b [level=0/1] [sticky]` | row 1 to 7 is true while event `a` is there and `b` is not |
+| `counter NAME up= down= end= [start=0 then=stop/reload/free]` | counts events, 16 bits |
+
+**Packets.** `ethernet.v3` is one line: `packet frame pin=TXP pin_n=TXN rate=10MHz bytes=60 data=16 prefix=55555555555555D5 crc=32:0x04C11DB7:0xFFFFFFFF:inverted`.
+
+- `prefix=`: 0, 2, 4, 6 or 8 bytes in the order in which they are sent. They do not go into the CRC.
+- `data=` bytes come from the queue, zeros follow up to `bytes=`. In a word the low byte goes first, and in a byte the low bit.
+  `run_image.py --bytes 0:HEX` takes them in the order of sending. With an odd number the upper byte of the last word must be 0.
+- `crc=width:polynomial:start[:inverted]`, 1 to 32 bits, in the usual form (CRC-8 is `8:0x07:0`). It is sent highest bit first.
+- Half a bit is a whole number of clocks, 3 or more: 10, 7.5, 6, 5 Mbit/s and so on. `pin_n=` is the inverted output of a pair.
+- **One packet for each start (arm).** `loader.again()` sends the next one, `loader.packet_result()` says if it went out.
+- The queue holds 16 bytes. For more the host must bring a word every 16 bits. If it is late, the packet ends without a CRC and `ran_dry` is set.
+- There is no receiver for packets, and no Ethernet link pulses.
+
+**Events** for guards, counters, and `trigger=` (there only an edge, `packet.done`, `counter.end`): the name of an edge, table or match; `NAME.level` of an
+edge; `NAME.done` of a timer, shifter or packet; `NAME.busy` of a timer; `NAME.end` of a counter; `irq0 irq1 tx0_word tx1_word rx0_space rx1_space rx0_word
+rx1_word deadline sm0_stopped sm1_stopped fault`; or a number from `docs/v31.md`.
+
+**Guards in a program.** `guard=1` is the last thing on the line, after a delay or side value. The instruction waits until row 1 is true.
+
+| Text | If the row is false |
+|---|---|
+| `guard=1` | wait |
+| `guard=1:20us` (or ticks: `guard=1:400`) | wait at most so long, then error 7. Four different times for the whole chip |
+| `guard=1:skip` | go on without this instruction |
+| `guard=1:fault` | error 8 |
+| `guard=1:consume`, also together: `guard=1:consume:20us` | when it is true, the kept event is used up |
+
+An edge or `.done` lasts one clock. Without `sticky` it only counts while an instruction is waiting. With `sticky` the chip keeps it until an instruction with
+`consume`. Eight different events can be used in all rows together.
+
+**Counters.** Each clock in which the event is there is one step, so use edges. A level counts clocks, and the listing warns. At `end=` comes the event
+`NAME.end`; then the counter stops, starts again at `start=`, or goes on (`then=`). The host reads it with `loader.read_v3(ST["counter0"])`.
 
 ## Options of a program
 
@@ -151,6 +191,7 @@ Not checked: whether the program does what you mean, and the time of a path thro
 | `E_TIME_03` | tick=30ns: the nearest rate is +44.0 % off, outside 1 % |
 | `E_TIME_08` | [30ns]: one tick is 20.83 ns, the nearest time is 20.833 ns, outside 5 % |
 | `E_STORE_01` | 66 words with the handler and constants, available 64 |
+| `E_GUARD` | guard 1 has no sticky event that could be consumed |
 | `E_CRC_02` | ACK would be included in the protected data stream |
 | `E_RATE_01` | 23041 words/s come in but only 5990 can go out |
 
@@ -158,8 +199,9 @@ Not checked: whether the program does what you mean, and the time of a path thro
 
 ## Not supported by the compiler
 
-The chip has these, but there is no statement for them yet: Ethernet, event counters, compare with numbers, parallel receive, replay, packing. Use the
-registers directly (`docs/v31.md`, `docs/ethernet.md`).
+The chip has these, but there is no statement for them yet: compare with numbers, parallel receive, replay, packing, the CRC monitor for received frames,
+the line stream, Manchester code without a packet, the restart of a timer and the auxiliary counter of a guard. Use the registers directly (`docs/v31.md`,
+`docs/shared.md`). USB runs on the chip as a program of the protocol lab, but there is no compiled example. The Ethernet receiver of `v31_eth60` has no statement.
 
 ## Loading
 

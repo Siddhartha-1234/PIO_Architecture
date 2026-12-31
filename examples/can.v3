@@ -4,7 +4,7 @@
 # Send: TX0 takes the number of bits - 1, then the bits from SOF to the last data bit, highest first. The chip adds stuffing, CRC and the end.
 #   0000 in RX0 = sent and acknowledged. Error reports of SM0: 5 lost the arbitration, 7 wrong end of frame, 9 no ACK (then the host restarts SM0).
 # Receive: RX1 has the frame in words of 15 bits, then FFFE = good, FFFF = our own frame, FFFC = refused.
-target v31_eth60
+target shared60
 pin TXD 8 out shared
 pin RXD 15 in
 

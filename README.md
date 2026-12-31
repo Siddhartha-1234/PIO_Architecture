@@ -22,7 +22,7 @@ The 10 Mbit/s result is a digital waveform test. Change the settings to send a d
 ## Write your own protocol
 
 One text file per protocol, compiled for this chip with `python -m v3c FILE.v3 --target shared60` (in `tools/`). The guide is `docs/v3c.md`, programs for UART, SPI, I2C,
-CAN, SWD, JTAG, 1-Wire, PS/2, WS2812 and DHT22 are in `examples/`.
+CAN, SWD, JTAG, 1-Wire, PS/2, WS2812, DHT22, TLC5947 and for sending Ethernet frames are in `examples/`.
 
 ## Reproduce in Linux
 

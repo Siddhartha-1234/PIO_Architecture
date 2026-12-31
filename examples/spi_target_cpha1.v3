@@ -2,7 +2,7 @@
 # Mode 1 as written. Mode 3: -D LEAD=0 -D TRAIL=1 (the clock idles high).
 # The answers must be in TX0 before CS falls. If CS rises inside a word, the host has to restart the program.
 # Run:  python runtime/run_image.py out/spi_target_cpha1.image.json --port COM18 --push 0:9D07,7FFE --read 0
-target v31_eth60
+target shared60
 let LEAD = 1
 let TRAIL = 0
 pin SCK 15 in

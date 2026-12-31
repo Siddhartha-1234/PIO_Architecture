@@ -1,7 +1,7 @@
 # WS2812B LEDs, 800 kbit/s. The bit times are written as times, so the same text is right for every chip clock.
 # TX0 takes the bits, highest first: 24 bits for each LED (green, red, blue). An empty queue leaves the line low: after 50 us the LEDs show the colours.
 # Run:  python runtime/run_image.py out/ws2812.image.json --port COM18 --push 0:FF00,0000,FF00        (first LED green, second red)
-target v31_eth60
+target shared60
 let T0H = 400ns             # data sheet: 0 = 400 ns high, 850 ns low; 1 = 800 ns high, 450 ns low; each +-150 ns
 let T0L = 850ns
 let T1L = 450ns

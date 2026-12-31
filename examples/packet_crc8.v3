@@ -1,0 +1,8 @@
+# A packet of our own: 2 bytes to find the start, 9 bytes of data, CRC-8. 6 Mbit/s Manchester on JC1 and, inverted, JC2.
+#   python runtime/run_image.py out/packet_crc8.image.json --port COM18 --bytes 0:8C4CCC2CAC6CEC1C9C00
+# The bytes above are "123456789" with the bits of each byte reversed, so the CRC must be F4, the check value in the books.
+target shared60
+clock 60MHz
+pin TXP 8 out
+pin TXN 9 out
+packet message pin=TXP pin_n=TXN rate=6MHz bytes=9 prefix=965A crc=8:0x07:0

@@ -2,7 +2,7 @@
 # Mode 1 as written. Mode 3: -D IDLE=1 -D ACTIVE=0 (the clock idles high).
 # The host sends the number of words less 1, then the words. The answers come back in RX0.
 # Run:  python runtime/run_image.py out/spi_controller_cpha1.image.json --port COM18 --push 0:1,A53C,0FF1 --read 0
-target v31_eth60
+target shared60
 let IDLE = 0
 let ACTIVE = 1
 let IDLE_CS = 2             # IDLE + 2: CS high. For the other mode also -D IDLE_CS=3

@@ -920,6 +920,66 @@
    "name": "guard_mask_7",
    "mask": 255,
    "block": "guard"
+  },
+  {
+   "addr": 1584,
+   "name": "guard_limit_0",
+   "mask": 65535,
+   "block": "guard"
+  },
+  {
+   "addr": 1585,
+   "name": "guard_limit_1",
+   "mask": 65535,
+   "block": "guard"
+  },
+  {
+   "addr": 1586,
+   "name": "guard_limit_2",
+   "mask": 65535,
+   "block": "guard"
+  },
+  {
+   "addr": 1587,
+   "name": "guard_limit_3",
+   "mask": 65535,
+   "block": "guard"
+  },
+  {
+   "addr": 2304,
+   "name": "counter0_control",
+   "mask": 65343,
+   "block": "counter"
+  },
+  {
+   "addr": 2305,
+   "name": "counter0_start",
+   "mask": 65535,
+   "block": "counter"
+  },
+  {
+   "addr": 2306,
+   "name": "counter0_end",
+   "mask": 65535,
+   "block": "counter"
+  },
+  {
+   "addr": 2312,
+   "name": "counter1_control",
+   "mask": 65343,
+   "block": "counter"
+  },
+  {
+   "addr": 2313,
+   "name": "counter1_start",
+   "mask": 65535,
+   "block": "counter"
+  },
+  {
+   "addr": 2314,
+   "name": "counter1_end",
+   "mask": 65535,
+   "block": "counter"
   }
  ],
  "status": {
@@ -942,7 +1002,9 @@
   "debug_sm0": 32784,
   "debug_sm1": 32785,
   "edges": 32786,
-  "owners": 32787
+  "owners": 32787,
+  "counter0": 33026,
+  "counter1": 33027
  },
  "v32": {
   "version": 50,
@@ -956,5 +1018,53 @@
    "status": 4110,
    "bits": 4111
   }
+ },
+ "guard_events": {
+  "zero": 0,
+  "one": 1,
+  "tx0_word": 6,
+  "tx1_word": 7,
+  "rx0_space": 8,
+  "rx1_space": 9,
+  "deadline": 18,
+  "irq0": 20,
+  "irq1": 21,
+  "sm0_stopped": 30,
+  "sm1_stopped": 31,
+  "rx0_word": 61,
+  "rx1_word": 62,
+  "fault": 63
+ },
+ "pulse_events": [
+  14,
+  15,
+  18,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  60,
+  63
+ ],
+ "packet_status": {
+  "unit": 3332,
+  "crc_lo": 4108,
+  "crc_hi": 4109,
+  "flags": 4110,
+  "bits": 4111
  }
 }

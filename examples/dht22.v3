@@ -4,7 +4,7 @@
 # The host sends any word to TX0 (at most every 2 s). RX0 answers with 5 bytes: humidity high, low, temperature high, low (in 0.1), checksum.
 # FFFF = the sensor did not answer, or stopped in the middle. The host adds up the first four bytes and compares.
 # Run:  python runtime/run_image.py out/dht22.image.json --port COM18 --push 0:0 --read 0
-target v31_eth60
+target shared60
 pin DATA 0 opendrain
 
 program sm0 tick=1us set=DATA in=DATA in_shift=left autopush=8 timeout=200us

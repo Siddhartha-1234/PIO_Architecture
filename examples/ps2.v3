@@ -4,7 +4,7 @@
 #   1 no clock   2 parity   7 stop bit   9 no acknowledge
 # Send a byte: ~(byte << 1 | odd parity << 9 | 1 << 10) & 7FF to TX0 (a 1 pulls the line low).
 # Example, command ED (set the LEDs):  --push 0:25 --read 0
-target v31_eth60
+target shared60
 pin DATA 0 opendrain
 pin CLK 1 opendrain
 

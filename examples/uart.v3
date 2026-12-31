@@ -1,7 +1,7 @@
 # UART 8N1 in both directions. SM0 sends the bytes of TX0, SM1 receives into RX1.
 # Another speed: -D BAUD=9600baud. With 8 ticks per bit, 921600 baud is too far off: use uart_loop.v3 (timers) for that.
 # Run:  python runtime/run_image.py out/uart.image.json --port COM18 --push 0:55,A5 --read 1
-target v31_eth60
+target shared60
 let BAUD = 115200baud
 pin TX 8 out
 pin RX 15 in

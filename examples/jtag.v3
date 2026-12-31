@@ -2,7 +2,7 @@
 # The host sends pairs {TDI, TMS}, 8 clocks in a word, highest first, and reads the TDO of 16 clocks in a word. It keeps the state of the TAP.
 # 50 kHz as written. Faster: -D HALF=125ns gives 4 MHz.
 # Example, 16 clocks with TMS = 1 (reset), TDI = 1:  --push 0:FFFF,FFFF --read 0
-target v31_eth60
+target shared60
 let HALF = 10us             # half a clock period
 pin TMS 8 out
 pin TDI 9 out

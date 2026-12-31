@@ -2,7 +2,7 @@
 # The host sends pairs {drive, value}, 8 clocks in a word, highest first, and reads the line of 16 clocks in a word.
 # Request, turnaround, ACK, data and parity are the host's work. 50 kHz as written, -D TICK=100ns gives 2.5 MHz.
 # Example, 16 clocks with the line driven high:  --push 0:FFFF,FFFF --read 0
-target v31_eth60
+target shared60
 let TICK = 5us              # a quarter of a clock period
 pin SWDIO 0 inout
 pin SWCLK 10 out

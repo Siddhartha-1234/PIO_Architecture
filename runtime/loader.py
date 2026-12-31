@@ -187,6 +187,30 @@ def start(img):
         yield [C["run"], img["run_mask"]]
 
 
+def packet_result():
+    """After a packet: what the chip says about it. Read it before finish()."""
+    unit = yield from read_v3(ABI["packet_status"]["unit"])
+    flags = yield from read_v3(ABI["packet_status"]["flags"])
+    bits = yield from read_v3(ABI["packet_status"]["bits"])
+    hi = yield from read_v3(ABI["packet_status"]["crc_hi"])
+    lo = yield from read_v3(ABI["packet_status"]["crc_lo"])
+    return dict(sent=flags & 3 == 3 and not unit & 0x300, busy=bool(unit & 0x200), ran_dry=bool(unit & 0x100), bits=bits, crc_state=hi << 16 | lo)
+
+
+def again(img, preload, tries=100):
+    """The next packet with the same settings: each arm sends one."""
+    yield from control("disarm", "finish")
+    for _ in range(tries):
+        s = yield from read_v3(ST["state"])
+        if not s & 3:
+            break
+    else:
+        raise LoadError("finish", "the last packet did not end")
+    yield from control("commit", "configure")
+    yield from prepare(img, preload)
+    yield from start(img)
+
+
 def finish(img, tries=100):
     """Wait until the last burst has ended, then disarm and stop. The caller has stopped the source and drained the queues."""
     if version_v3(img):

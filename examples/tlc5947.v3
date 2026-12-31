@@ -1,0 +1,27 @@
+# TLC5947, a LED driver with 24 channels of 12 bits (written from the TI data sheet). Channel n gets the value n, channel 23 first.
+# JC1 data, JC2 clock, JC3 latch. No word from the host. Same program as test/tlc5947_program.py, which passed on the FPGA board.
+target shared60
+clock 60MHz
+pin SIN 8 out
+pin SCLK 9 out
+pin XLAT 10 out
+
+program sm0 tick=50ns out=SIN set=SCLK set_count=2 out_shift=left
+start:
+    set pins 0
+    set y 23
+channel:
+    mov osr y
+    out null 4                      # 12 of the 16 bits are sent
+    set x 11
+bit:
+    out pins 1
+    set pins 1
+    set pins 0
+    jmp x-- bit
+    jmp y-- channel
+    set pins 2 [200ns]              # latch all 288 bits
+    set pins 0
+halt:
+    jmp halt
+.end

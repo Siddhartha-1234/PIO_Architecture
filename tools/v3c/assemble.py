@@ -5,6 +5,7 @@
     .wrap_target / .wrap / .error    mark the loop and the error handler
     [6]                              6 ticks more: the instruction lasts 7
     [400ns]  [2us-1]  [400ns-jump]   the instruction lasts so long, less the ticks of its neighbours
+    guard=1  guard=1:consume:20us    waits until row 1 is true, uses its events up, error 7 after 20 us. Also :skip and :fault
 """
 
 import re
@@ -24,9 +25,10 @@ ARGS = {                                                     # what may follow e
 
 class Context:
     """What an instruction needs to know about its program."""
-    def __init__(self, far=False, side=False, tick=Fraction(1), hz=1, jump=1, tolerance=Fraction(5, 100), pin=None, in_base=0):
+    def __init__(self, far=False, side=False, tick=Fraction(1), hz=1, jump=1, tolerance=Fraction(5, 100), pin=None, in_base=0, limit=None):
         self.far, self.side, self.tick, self.hz, self.jump, self.tolerance = far, side, tick, hz, jump, tolerance      # tick: in clocks
         self.pin, self.in_base = pin, in_base                # pin(name, line) -> number
+        self.limit = limit                                   # limit(ticks, line) -> number of the time limit
         self.starts, self.times, self.slow = set(), [], []                       # (line, wanted s, real s); lines of taken jumps that cost one clock more
 
 
@@ -58,13 +60,11 @@ def assemble(lines, ctx, limit):
     words, where, ctx.starts = [], {}, {i[0] for i in items}
     for pc, no, s in items:
         try:
-            row, text = 0, s
+            half, text = 0, s
             if m := re.search(r"\s+guard=(\S+)$", s):
-                row, text = integer(m[1], no), s[:m.start()].strip()
-                if not 1 <= row <= 7:
-                    raise V3Error("E_GUARD", "use guard=1 through guard=7", no)
+                half, text = guard(m[1], ctx, no), s[:m.start()].strip()
             got = one(text, labels, ctx, no)
-            got[0] |= row << 28
+            got[0] |= half << 16
         except ValueError as e:
             raise V3Error("E_ASM_01", f"{s}: {e}", no) from None
         for w in got:
@@ -75,6 +75,25 @@ def assemble(lines, ctx, limit):
             raise V3Error("E_ASM_03", f"'{name}' points outside the program", lines[-1][0])
     marks["labels"] = labels
     return words, where, marks
+
+
+def guard(text, ctx, no):
+    """row[:consume][:skip|:fault|:time] -> the upper half of the program word."""
+    row, *more = text.split(":")
+    row, mode, limit, consume = integer(row, no), None, 0, 0
+    if not 1 <= row <= 7:
+        raise V3Error("E_GUARD", "use guard=1 through guard=7", no)
+    for x in more:
+        if x == "consume" and not consume:
+            consume = 1
+        elif mode is None and x in ("skip", "fault"):
+            mode = {"skip": 1, "fault": 3}[x]
+        elif mode is None and (m := re.fullmatch(r"(\d+)|(\d+(?:\.\d+)?)(ns|us|ms|s)", x)):
+            ticks = Fraction(m[1]) if m[1] else Fraction(m[2]) * SEC[m[3]] * ctx.hz / ctx.tick
+            mode, limit = 2, ctx.limit(ticks, no)
+        else:
+            raise V3Error("E_GUARD", f"guard={text}: after the row come 'consume' and one of 'skip', 'fault' or a time like 20us, separated by ':'", no)
+    return row << 12 | (mode or 0) << 10 | limit << 6 | consume << 5
 
 
 def delay(text, ctx, no):

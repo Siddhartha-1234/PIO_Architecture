@@ -10,7 +10,8 @@ from .errors import V3Error
 from .ir import ABI, Image, target
 from .parser import clocks, frequency, integer, parse, quantity
 
-ORDER = ("clock", "pin", "edge", "timer", "shift", "route", "lut", "match", "deadline", "filter", "attention", "reverse", "loss", "guard", "program")
+ORDER = ("clock", "pin", "edge", "timer", "shift", "route", "lut", "match", "deadline", "filter", "attention", "reverse", "loss",
+         "packet", "counter", "guard", "program")
 
 
 def compile_text(text, chip=None, defs=None):
@@ -19,7 +20,7 @@ def compile_text(text, chip=None, defs=None):
     names = [s for s in stmts if s["kind"] == "target"]
     chip = chip or (names[0]["args"][0] if len(names) == 1 else None)
     if chip is None or target(chip) is None:
-        raise V3Error("E_TARGET_01", f"{f'no target {chip!r}: ' if chip else ''}one line 'target v31_eth60' is needed (see targets/)",
+        raise V3Error("E_TARGET_01", f"{f'no target {chip!r}: ' if chip else ''}one line 'target shared60' is needed (see targets/)",
                       names[-1]["line"] if names else None)
     b = Builder(target(chip))
     for kind in ORDER:
@@ -35,6 +36,8 @@ class Builder:
         self.t, self.hz = tgt, tgt["clock_hz"]
         self.im = Image(tgt)
         self.timers, self.shifters, self.edges, self.luts, self.matches = {}, {}, {}, {}, {}
+        self.packets, self.counters = {}, {}
+        self.selected, self.limits, self.pulsed = [], [], set()   # guards: events in use, time limits, rows with a sticky event
         self.info = {}                                       # timer name -> what is known about its bursts
         self.outs = {}                                       # "pin 8" -> who drives it
         self.queue = {}                                      # "TX1 in" -> who uses this end
@@ -140,6 +143,9 @@ class Builder:
             return ABI["triggers"][f"state{self.luts[name]}"]
         if name in ("never", "ready", "deadline", "other_done"):
             return ABI["triggers"][name]
+        first, _, part = name.partition(".")
+        if part and first in (self.packets if part == "done" else self.counters if part == "end" else ()):
+            return self.event(name, line)[0] - 32            # triggers 16 to 31 are the events 48 to 63
         raise V3Error("E_ROUTE_02", f"nothing called '{name}' can start a timer", line)
 
     def do_timer(self, s, args, o, line):
@@ -313,19 +319,149 @@ class Builder:
         self.choice(args[0], {"detected": 1}, "loss", line)
         self.loss = True
 
+    def event(self, word, line):
+        """The number of an event, and whether it lasts one clock only. A name of the description, a fixed name, or a number."""
+        first, _, part = word.partition(".")
+        own = {"": ((self.edges, 40), (self.luts, 2), (self.matches, 14)), "level": ((self.edges, 32),), "busy": ((self.timers, 10),),
+               "done": ((self.timers, 22), (self.shifters, 26), (self.packets, 60)), "end": ((self.counters, 48),)}
+        found = [base + table[first] for table, base in own.get(part, ()) if first in table]
+        if not found and word in ABI["guard_events"]:
+            found = [ABI["guard_events"][word]]
+        if not found and word.isdigit():
+            found = [int(word)]
+            if found[0] > 63:
+                raise V3Error("E_GUARD", f"event {word}: there are 0 to 63", line)
+        if not found:
+            raise V3Error("E_ROUTE_02", f"no event '{word}'. Names: an edge, NAME.level (edge), NAME.done (timer, shifter, packet), NAME.busy (timer), "
+                                        f"NAME.end (counter), a table, a match, {', '.join(ABI['guard_events'])}", line)
+        return found[0], found[0] in ABI["pulse_events"]
+
     def do_guard(self, s, args, o, line):
-        """One level per row. Row n uses event selector n-1."""
+        """guard ROW event=a,!b [sticky]: true while a is there and b is not. sticky: a one-clock event is kept until an instruction consumes it."""
         self.options(o, ("event", "level"), line)
-        row = integer(args[0], line)
-        event, level = self.number(o, "event", -1, line), self.number(o, "level", 1, line)
-        if self.t["name"] != "shared60" or not 1 <= row <= 7:
+        row, level = integer(args[0], line), self.number(o, "level", 1, line)
+        if not self.t.get("guard_rows") or not 1 <= row < self.t["guard_rows"]:
             raise V3Error("E_GUARD", "use shared60 and a guard row from 1 through 7", line)
-        if 0x620 + row in self.im.regs or not 0 <= event < 64 or level not in (0, 1):
-            raise V3Error("E_GUARD", "declare each row once with event=0..63 and level=0 or 1", line)
-        self.used = True
-        self.im.put(f"guard_select_{row-1}", event, line)
-        self.im.put(f"guard_value_{row}", level << (row-1), line)
-        self.im.put(f"guard_mask_{row}", 1 << (row-1), line)
+        if 0x620 + row in self.im.regs or "event" not in o or level not in (0, 1) or args[1:] not in ([], ["sticky"]):
+            raise V3Error("E_GUARD", "declare each row once, as 'guard ROW event=name,!name [level=0/1] [sticky]'", line)
+        self.used, value, mask = True, 0, 0
+        for word in o["event"].split(","):
+            want = level ^ word.startswith("!")
+            number, pulse = self.event(word.lstrip("!"), line)
+            keep = "sticky" in args and pulse and want
+            if (number, keep) not in self.selected:
+                if len(self.selected) == self.t["guard_events"]:
+                    raise V3Error("E_ALLOC_01", f"'{word}': all {self.t['guard_events']} places for events of guards are used", line)
+                self.im.put(f"guard_select_{len(self.selected)}", number | keep << 6, line)
+                self.selected.append((number, keep))
+            bit = 1 << self.selected.index((number, keep))
+            if mask & bit:
+                raise V3Error("E_GUARD", f"'{word}' is twice in one row", line)
+            value, mask = value | bit * want, mask | bit
+            if keep:
+                self.pulsed.add(row)
+            elif pulse:
+                self.im.report.append(f"guard {row}: '{word}' lasts one clock. It only counts while an instruction is waiting for it ('sticky' keeps it)")
+        if "sticky" in args and row not in self.pulsed:
+            raise V3Error("E_GUARD", "sticky is for events that last one clock (an edge, .done, .end), not for levels", line)
+        self.im.put(f"guard_value_{row}", value, line)
+        self.im.put(f"guard_mask_{row}", mask, line)
+
+    def guard_limit(self, ticks, line):
+        """The place of a time limit. The chip has four, both programs share them."""
+        n = timing.at_least(ticks, 0xFFFF, "the time limit of a guard", line)
+        if n < 1:
+            raise V3Error("E_TIME_01", "the time limit of a guard must be above 0", line)
+        if n not in self.limits:
+            if len(self.limits) == self.t.get("guard_limits", 0):
+                raise V3Error("E_ALLOC_01", f"more than {len(self.limits)} different time limits of guards", line)
+            self.im.put(f"guard_limit_{len(self.limits)}", n, line)
+            self.limits.append(n)
+        return self.limits.index(n)
+
+    def do_counter(self, s, args, o, line):
+        """counter NAME up=event down=event start=0 end=10 then=stop/reload/free"""
+        self.options(o, ("up", "down", "start", "end", "then"), line)
+        if not self.t.get("counters"):
+            raise V3Error("E_TARGET_03", f"{self.t['name']} has no event counters for the compiler, use shared60", line)
+        if args[1:] or "end" not in o or not ("up" in o or "down" in o):
+            raise V3Error("E_SYNTAX_03", "a counter needs up= or down= (or both), and end=", line)
+        i = self.block(self.counters, args[0], self.t["counters"], "counter", line)
+        first, last = self.number(o, "start", 0, line), self.number(o, "end", 0, line)
+        if not (0 <= first <= 0xFFFF and 0 <= last <= 0xFFFF) or first == last:
+            raise V3Error("E_VALUE_01", "start and end are 0 to 65535 and not equal", line)
+        then = self.choice(o.get("then", "stop"), {"stop": 0, "reload": 1, "free": 2}, "then", line)
+        self.im.put(f"counter{i}_start", first, line)
+        self.im.put(f"counter{i}_end", last, line)
+
+        def later():
+            step = {}
+            for k in ("up", "down"):
+                step[k], pulse = self.event(o[k], line) if k in o else (0, True)
+                if not pulse:
+                    self.im.report.append(f"warning: counter {args[0]}: '{o[k]}' is a level, it counts every clock while it is high")
+            self.im.put(f"counter{i}_control", step["up"] | step["down"] << 8 | then << 14, line)
+        self.later.append(later)
+
+    def crc_of(self, text, most, line):
+        """width:polynomial:start[:inverted] as plain numbers."""
+        f = text.split(":")
+        if not 3 <= len(f) <= 4 or f[3:] not in ([], ["inverted"]) or not 1 <= integer(f[0], line) <= most:
+            raise V3Error("E_SYNTAX_03", f"crc=width:polynomial:start[:inverted], with a width of 1 to {most}", line)
+        width, poly, first = (integer(x, line) for x in f[:3])
+        if not (0 <= poly < 1 << width and 0 <= first < 1 << width):
+            raise V3Error("E_VALUE_01", f"polynomial and start value have at most {width} bits", line)
+        return width, poly, first, len(f) > 3
+
+    def do_packet(self, s, args, o, line):
+        """prefix, data from a queue, zeros up to the length, CRC. Manchester coded, on one pin or a pair."""
+        self.options(o, ("pin", "pin_n", "rate", "bytes", "data", "prefix", "crc", "queue", "one", "tolerance"), line)
+        name = args[0]
+        if not self.t.get("packet"):
+            raise V3Error("E_TARGET_03", f"{self.t['name']} has no packet sender, use shared60", line)
+        if self.packets or args[1:]:
+            raise V3Error("E_ALLOC_01", f"packet '{' '.join(args)}': the chip has one packet sender, and it has one name", line)
+        for k in ("pin", "rate", "bytes", "crc"):
+            if k not in o:
+                raise V3Error("E_SYNTAX_03", f"a packet needs {k}=", line)
+        total, queue = self.number(o, "bytes", 0, line), self.number(o, "queue", 0, line)
+        data = self.number(o, "data", total, line)
+        if not 1 <= data <= total <= 8191:
+            raise V3Error("E_VALUE_01", f"bytes={total} data={data}: possible is 1 <= data <= bytes <= 8191", line)
+        if queue not in (0, 1):
+            raise V3Error("E_VALUE_01", "queue is 0 or 1", line)
+        prefix = o.get("prefix", "")
+        if not re.fullmatch(r"(?:[0-9a-fA-F]{4}){0,4}", prefix):
+            raise V3Error("E_VALUE_01", "prefix= is 0, 2, 4, 6 or 8 bytes in hex, in the order in which they are sent, like prefix=5555D5D5", line)
+        prefix = bytes.fromhex(prefix)
+        width, poly, first, inverted = self.crc_of(o["crc"], 32, line)
+        tol = quantity(o.get("tolerance", "1%").replace("%", "pct"), {"pct": Fraction(1, 100)}, "a tolerance", line)
+        half, _, real, err = timing.half_period(self.hz, frequency(o["rate"], line), tol, line)
+        if half < 3:
+            raise V3Error("E_TIME_03", f"half a bit would be {half} clocks, the packet sender needs 3 or more (at most {self.hz / 6e6:g} Mbit/s)", line)
+        pins = []
+        for k in ("pin", "pin_n"):
+            if k in o:
+                if self.im.pins.get(o[k], (0, ""))[1] == "opendrain":
+                    raise V3Error("E_PIN_05", f"pin '{o[k]}' is open-drain, a packet needs a pin that drives both levels", line)
+                pins.append(self.pin(o[k], line, True, f"{'inverted ' if k == 'pin_n' else ''}data of {name}"))
+        self.claim(self.queue, f"TX{queue} out", name, "E_ROUTE_04", line)
+        self.packets[name], self.used = 0, True
+        rise = self.choice(o.get("one", "rise"), {"rise": 1, "fall": 0}, "one", line)
+        left = 32 - width                                    # the chip wants polynomial and start value at the upper end
+        for reg, v in (("mc_control", 1 | 1 << 1 | rise << 3 | 1 << 4 | queue << 10), ("mc_half", half), ("mc_format", 15), ("mc_pins", pins[0]),
+                       ("packet_control", 1 << 15 | (len(pins) - 1) << 14 | inverted << 13 | (pins[1] if pins[1:] else 0) << 8 | len(prefix) // 2 << 5 | width - 1),
+                       ("packet_source_words", (data + 1) // 2),
+                       *((f"packet_prefix{i}", prefix[2 * i] | prefix[2 * i + 1] << 8) for i in range(len(prefix) // 2)),
+                       ("monitor_ctl", 13), ("monitor_length", 8 * total), ("monitor_poly_lo", poly << left & 0xFFFF), ("monitor_poly_hi", poly << left >> 16),
+                       ("monitor_init_lo", first << left & 0xFFFF), ("monitor_init_hi", first << left >> 16)):
+            self.im.put(reg, v, line)
+        bits = 8 * (len(prefix) + total) + width
+        self.im.report.append(f"packet {name}: {float(real) / 1e6:.6g} Mbit/s ({float(err) * 100:+.2f} %), {len(prefix)} bytes in front, {data} from TX{queue}, "
+                              f"{total - data} zeros, CRC of {width} bits: {bits * 2 * half / self.hz * 1e6:.2f} us. One packet for each arm")
+        if data > 2 * self.t["queue_depth"]:
+            self.im.report.append(f"warning: packet {name}: TX{queue} holds {2 * self.t['queue_depth']} bytes, {data} are needed. The host must refill it while the packet "
+                                  f"runs, one word every {32 * half / self.hz * 1e6:.2f} us. If it is late, the packet ends without a CRC")
 
     def program_pins(self, who, o, line, code):
         """Bases and counts of the pins. What a program drives must not belong to a timer, a shifter or the other program."""
@@ -431,12 +567,17 @@ class Builder:
         far, (div, tick) = "far" in args, self.clock_of(who, o, line)
         num, count = self.program_pins(who, o, line, s["code"])
         tol = quantity(o.get("tolerance", "5%").replace("%", "pct"), {"pct": Fraction(1, 100)}, "a tolerance", line)
-        ctx = Context(far, "side" in o, tick, self.hz, 2 if div == 1 and self.t.get("slow_jump") else 1, tol, self.pin, num["in"])
+        ctx = Context(far, "side" in o, tick, self.hz, 2 if div == 1 and self.t.get("slow_jump") else 1, tol, self.pin, num["in"], self.guard_limit)
         words, where, marks = assemble(s["code"], ctx, self.t["words"])
         for pc, word in enumerate(words):
             row = word >> 28
             if row and 0x620 + row not in im.regs:
                 raise V3Error("E_GUARD", f"undeclared guard row {row}", where[pc])
+            if word >> 21 & 1 and row not in self.pulsed:
+                raise V3Error("E_GUARD", f"guard {row} has no sticky event that could be consumed", where[pc])
+        for row in sorted({w >> 28 for w in words} & self.pulsed):
+            if not any(w >> 28 == row and w >> 21 & 1 for w in words):
+                im.report.append(f"warning: {args[0]}: no instruction consumes the event of guard {row}: after the first time it is always true")
         im.programs[sm], im.labels[sm] = words, marks["labels"]
         im.source.update({(sm, pc): no for pc, no in where.items()})
         for no, want, real in ctx.times:
@@ -503,7 +644,8 @@ class Builder:
         for sm, words in im.programs.items():
             im.report.append(f"sm{sm}: {len(words)} of {self.t['words']} words")
         im.owners = {**self.outs, **self.queue}
-        for n, t in (("timers", self.timers), ("shifters", self.shifters), ("edge channels", self.edges), ("tables", self.luts), ("match units", self.matches)):
+        for n, t in (("timers", self.timers), ("shifters", self.shifters), ("edge channels", self.edges), ("tables", self.luts), ("match units", self.matches),
+                     ("counters", self.counters)):
             if t:
                 im.report.append(f"{n}: " + ", ".join(f"{v} = {k}" for k, v in t.items()))
 

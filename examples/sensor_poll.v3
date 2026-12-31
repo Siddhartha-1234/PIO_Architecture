@@ -1,5 +1,5 @@
 # A 16-bit SPI read every 10 us without drift. A match unit raises IRQ 0 when the top bit of a sample is set.
-target v31_eth60
+target shared60
 pin SCK 9 out
 pin CS 10 out
 pin MISO 15 in

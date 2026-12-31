@@ -63,5 +63,10 @@
  "route": true,
  "pio_fraction_bits": 16,
  "fraction": true,
- "slow_jump": true
+ "slow_jump": true,
+ "guard_rows": 8,
+ "guard_events": 8,
+ "guard_limits": 4,
+ "counters": 2,
+ "packet": true
 }

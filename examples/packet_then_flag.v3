@@ -1,0 +1,17 @@
+# A program that works together with the packet sender: BUSY is high until the packet has ended, then DONE gives a pulse of 1 us.
+# If the packet has not ended after 1 ms, the program stops with error 7.
+target shared60
+clock 60MHz
+pin TX 8 out
+pin BUSY 10 out
+pin DONE 11 out
+packet message pin=TX rate=2MHz bytes=4 prefix=D5D5 crc=16:0x1021:0xFFFF
+guard 1 event=message.done sticky
+
+program sm1 tick=100ns set=BUSY set_count=2
+    set pins 1
+    set pins 2 [1us] guard=1:consume:1ms
+    set pins 0
+halt:
+    jmp halt
+.end

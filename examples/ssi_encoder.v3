@@ -1,7 +1,7 @@
 # Held-out peripheral: an SSI absolute encoder, 13 bits Gray code. Request, constraints and review: docs/heldout/README.md
 # The clock idles high. The first falling edge freezes the position, every rising edge puts the next bit on the wire, highest first.
 # Mode 2 samples on the falling edges: the first sample is the idle level (1), then the 13 bits.
-target v31_eth60
+target shared60
 pin CLK 9 out
 pin DATA 15 in
 timer ssi burst rate=500kHz bits=14 clk=CLK mode=2 lead=1us trigger=deadline

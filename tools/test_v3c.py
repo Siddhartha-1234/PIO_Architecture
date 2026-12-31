@@ -87,6 +87,34 @@ BAD = [
     ("pin T 11 out twice", "E_SYNTAX_01", "shared"), ("let A = 1\nlet A = 2", "E_SYNTAX_05", "once"), ("let 5", "E_SYNTAX_05", "NAME"),
 ]
 
+HEAD60 = "target shared60\npin A 8 out\npin B 9 out\npin C 10 out\npin I 15 in\npin D 3 opendrain\nedge e I rise\n"
+PACK = "packet p pin=A rate=10MHz bytes=60 crc=32:0x04C11DB7:0xFFFFFFFF:inverted"
+RUN = "\nprogram sm0 set=C\nset pins 1 {}\n.end"
+BAD60 = [                                                    # the same for what only the shared60 chip has
+    (PACK.replace("10MHz", "15MHz"), "E_TIME_03", "3 or more"), (PACK.replace("10MHz", "9MHz"), "E_TIME_03", "nearest legal rate 10 MHz"),
+    (PACK.replace("bytes=60", "bytes=0"), "E_VALUE_01", "1 <= data <= bytes <= 8191"), (PACK.replace("bytes=60", "bytes=8192"), "E_VALUE_01", "8191"),
+    (PACK + " data=61", "E_VALUE_01", "data=61"), (PACK + " prefix=555", "E_VALUE_01", "0, 2, 4, 6 or 8 bytes"),
+    (PACK + " prefix=55555555555555555555", "E_VALUE_01", "0, 2, 4, 6 or 8 bytes"), (PACK.replace("crc=32", "crc=33"), "E_SYNTAX_03", "1 to 32"),
+    (PACK.replace("crc=32", "crc=8"), "E_VALUE_01", "at most 8 bits"), (PACK.replace(" crc=32:0x04C11DB7:0xFFFFFFFF:inverted", ""), "E_SYNTAX_03", "needs crc="),
+    (PACK + " pin_n=A", "E_PIN_04", "pin 8 already used by data of p"), (PACK + " pin_n=I", "E_PIN_02", "input-only"), (PACK + " pin_n=D", "E_PIN_05", "open-drain"),
+    (PACK + " queue=2", "E_VALUE_01", "queue"), (PACK + " one=up", "E_VALUE_02", "rise, fall"), (PACK + " speed=1", "E_SYNTAX_04", "unknown option"),
+    (PACK + "\n" + PACK.replace("packet p", "packet q").replace("pin=A", "pin=B"), "E_ALLOC_01", "one packet sender"),
+    (PACK + "\nprogram sm0 out=B\npull\nout pins 1\n.end", "E_ROUTE_04", "TX0 out already used by p"),
+    (PACK + "\nprogram sm0 out=A\nout pins 1\n.end", "E_PIN_04", "pin 8 already used by data of p"),
+    ("guard 1 event=nix", "E_ROUTE_02", "no event 'nix'"), ("guard 1 event=e.done", "E_ROUTE_02", "no event"), ("guard 1 event=64", "E_GUARD", "0 to 63"),
+    ("guard 1 event=e,e", "E_GUARD", "twice"), ("guard 1 event=e.level sticky", "E_GUARD", "one clock"), ("guard 1 event=e sticky often", "E_GUARD", "declare each row once"),
+    ("guard 8 event=e", "E_GUARD", "1 through 7"), ("guard 1 event=e\nguard 1 event=irq0", "E_GUARD", "declare each row once"),
+    ("guard 1 event=1,2,3,4,5,6,7,8,9", "E_ALLOC_01", "all 8 places"),
+    ("guard 1 event=e" + RUN.format("guard=2"), "E_GUARD", "undeclared guard row 2"), ("guard 1 event=e" + RUN.format("guard=1:consume"), "E_GUARD", "no sticky event"),
+    ("guard 1 event=e" + RUN.format("guard=1:skip:fault"), "E_GUARD", "one of 'skip'"), ("guard 1 event=e" + RUN.format("guard=1:jump"), "E_GUARD", "one of 'skip'"),
+    ("guard 1 event=e" + RUN.format("guard=1:2ms"), "E_TIME_02", "the most is 65535"), ("guard 1 event=e" + RUN.format("guard=1:0"), "E_TIME_01", "above 0"),
+    ("guard 1 event=e\nprogram sm0\n" + "".join(f"nop guard=1:{n}\n" for n in range(1, 6)) + ".end", "E_ALLOC_01", "more than 4"),
+    ("counter c up=e", "E_SYNTAX_03", "and end="), ("counter c end=5", "E_SYNTAX_03", "up= or down="), ("counter c up=e start=5 end=5", "E_VALUE_01", "not equal"),
+    ("counter c up=e end=70000", "E_VALUE_01", "65535"), ("counter c up=e end=5 then=explode", "E_VALUE_02", "stop, reload, free"),
+    ("counter c up=nix end=5", "E_ROUTE_02", "no event 'nix'"), ("counter a up=e end=5\ncounter b up=e end=5\ncounter c up=e end=5", "E_ALLOC_01", "all 2 are used"),
+    ("timer t single time=1us trigger=zz.end", "E_ROUTE_02", "can start a timer"),
+]
+
 
 def words(body, opts="", chip="v31_eth60", defs=None, head=""):
     im = compile_text(f"{HEAD}{head}program sm0 {opts}\n{body}\n.end", chip, defs)
@@ -123,7 +151,9 @@ def loading():
     import loader
     import run_image
     for path in sorted(glob.glob(os.path.join(EX, "*.v3"))):
-        for chip in ("shared60",) if re.search("shared60|v32", path) else ("v31_eth60", "shared60") if "sideset" not in path else ("v21", "v31_eth60"):
+        with open(path, encoding="utf-8") as f:
+            own = re.search(r"^(packet|counter|guard)\b", f.read(), re.M)
+        for chip in ("shared60",) if own or re.search("shared60|v32", path) else ("v31_eth60", "shared60") if "sideset" not in path else ("v21", "v31_eth60"):
             img = build(path, chip)
             with contextlib.redirect_stdout(io.StringIO()):
                 loader.run_sync(loader.bring_up(img), run_image.DryChip(img))
@@ -180,6 +210,23 @@ def main():
             n += 1
             continue
         raise AssertionError(f"accepted: {text!r}")
+    for text, code, part in BAD60:
+        try:
+            compile_text(HEAD60 + text)
+        except V3Error as e:
+            assert e.code == code and part in e.text, f"{text!r}\n  wanted {code} '{part}'\n  got    {e}"
+            n += 1
+            continue
+        raise AssertionError(f"accepted: {text!r}")
+    for text in (PACK, "guard 1 event=e", "counter c up=e end=5"):       # no other chip takes them
+        for chip in ("v3_compact", "v31_eth60", "v32_eth60"):
+            try:
+                compile_text(HEAD60 + text, chip)
+            except V3Error as e:
+                assert "shared60" in e.text, e
+                n += 1
+                continue
+            raise AssertionError(f"{chip} accepted: {text!r}")
     print(f"{n} wrong descriptions refused with the right message")
 
     for path in sorted(glob.glob(os.path.join(EX, "*.v3"))):
@@ -232,6 +279,25 @@ def shared():
     assert dict(im.settings[0])[0] == 65 and im.regs[0x1000] == round(0.104167 * 65536 - 0.02), im.regs
     im = compile_text(HEAD + "program sm0 tick=1us in=I\n in pins 1\n.end", "shared60")
     assert dict(im.settings[0])[0] == 60 and 0x1000 not in im.regs, "a whole number of clocks needs no fraction"
+    # rows with several events, one-clock events, what an instruction does when its guard is false
+    im = compile_text(HEAD60 + "edge s I both\ntimer t single time=1us trigger=n.end\ncounter n down=e start=3 end=0 then=reload\n"
+                      "guard 2 event=e,!s.level,t.busy sticky\nguard 1 event=!irq1,t.busy\n"
+                      "program sm0 tick=1us set=C\nset pins 1 [3] guard=2:consume:20us\nset pins 0 guard=1:skip\nnop guard=1:fault\nnop guard=1:40\nnop guard=2:20\n.end")
+    r = im.regs
+    assert [r[0x600 + i] for i in range(4)] == [40 | 64, 33, 10, 21] and (r[0x612], r[0x622], r[0x611], r[0x621]) == (5, 7, 4, 12), r
+    assert [w >> 16 for w in im.programs[0]] == [0x2820, 0x1400, 0x1C00, 0x1840, 0x2800] and (r[0x630], r[0x631]) == (20, 40), im.programs
+    assert (r[0x900], r[0x901], r[0x902], r[0x107]) == (40 << 8 | 1 << 14, 3, 0, 16), r
+    # the checker sees damage in the packet sender, the counters and the guards
+    good, seen = build(os.path.join(EX, "ethernet.v3")), 0
+    hits = [(0xD00, 0x1A), (0xD00, 0x0B), (0xD00, 0x5B), (0xD01, 2), (0xD02, 7), (0xD03, 9), (0xD03, 15), (0xD05, 0x699F), (0xD05, 0xE9BF), (0xD06, 31), (0xD06, 0),
+            (0x1002, 1), (0x1005, 0), (0, 0)]
+    for addr, bad in hits:
+        seen += bool(verify.problems({**good, "v3": [[a, bad if a == addr else v] for a, v in good["v3"]]}))
+    small, count = build(os.path.join(EX, "packet_crc8.v3")), build(os.path.join(EX, "pulse_counter.v3"))
+    for img, addr, bad in ((small, 0x1006, 1), (count, 0x902, 0), (count, 0x900, 0), (count, 0x600, 0x30), (count, 0x621, 0)):
+        assert not verify.problems(img)
+        seen += bool(verify.problems({**img, "v3": [[a, bad if a == addr else v] for a, v in img["v3"]]}))
+    assert seen == len(hits) + 5, seen
 
 
 if __name__ == "__main__":

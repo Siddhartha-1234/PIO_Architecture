@@ -1,0 +1,14 @@
+# Receives a synchronous stream (clock, data, select) in ONE instruction, up to 6 MHz: the guard waits for the clock edge and uses it up.
+# Words of 16 bits, highest bit first, go to RX0. Bits count only while SEL is low.
+target shared60
+clock 60MHz
+pin CLK 15 in
+pin DATA 16 in
+pin SEL 17 in
+edge tick CLK rise
+edge select SEL both
+guard 1 event=tick,!select.level sticky
+
+program sm0 in=DATA in_shift=left autopush=16
+    in pins 1 guard=1:consume
+.end
