@@ -40,6 +40,6 @@ These are synthesis numbers. Placement, routing and timing are in [shared_layout
 
 ## FPGA implementation
 
-OpenXC7 20261218 with seed 1 estimated 49.46 MHz after routing the 60 MHz profile, which missed timing. A separate 40 MHz image reached an estimated 49.60 MHz with seven unsupported XDC warnings and zero route errors. See [route excerpt](../fpga/prebuilt/route.txt) and [SHA-256](../fpga/prebuilt/SHA256SUMS). This is an open-source timing estimate. Vivado timing is unverified.
+OpenXC7 20261218 with seed 1 estimated 49.46 MHz after routing the 60 MHz profile, which missed timing. A separate 40 MHz image reached an estimated 49.60 MHz with seven unsupported XDC warnings and zero route errors. See [route excerpt](../fpga/prebuilt/route.txt) and [SHA-256](../fpga/prebuilt/SHA256SUMS). This is an open-source timing estimate. Later, Vivado 2026.1 met 60 MHz with the guards in block RAM (setup +0.315 ns, hold +0.044 ns), and that build passed on the board: see [shared_layout.md](shared_layout.md).
 
 At 40 MHz, two clocks per half-bit give a 50 ns half-bit. At 60 MHz, three clocks give the same interval. The board test preloads the short frame. Sustaining the long frame requires a faster source than the PC serial bridge. The digital transmit checks exclude cable signaling, link pulses, RX, traffic scheduling, line-driver circuitry and network interoperability.
