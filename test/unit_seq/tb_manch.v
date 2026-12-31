@@ -15,11 +15,11 @@ module tb_manch;
     wire wire_v = loop ? pa : line;
     wire bad_a, bad_b;
     reg echo = 0; reg [2:0] seen = 0; always @(posedge clk) seen <= {seen[1:0], line & pa};     // open-drain wire, three clocks late
-    manch a (.clk(clk), .rst_n(rst_n), .clear(clear), .cfg_we(we[0]), .cfg_addr(cfg_addr), .cfg_data(cfg_data), .cfg_hit(), .cfg_word(cw_a), .bad(bad_a), .bad_at(),
+    manch a (.clk(clk), .crc_enable(1'b0), .crc_length(16'd0), .crc_result(32'd0), .crc_feed(), .crc_bit(), .inv_used(), .inv_val(), .inv_pin(), .rst_n(rst_n), .clear(clear), .cfg_we(we[0]), .cfg_addr(cfg_addr), .cfg_data(cfg_data), .cfg_hit(), .cfg_word(cw_a), .bad(bad_a), .bad_at(),
         .live(live), .armed(live), .abort(abort), .freeze(freeze), .zero(1'b0), .q_sel(), .q_empty(tw == trd), .q_data(txq[trd]), .q_pop(pop), .r_sel(), .r_full(1'b0),
         .r_push(push_a), .r_din(da), .own_tx(), .own_rx(), .p_used(pu), .p_pin(), .p_val(pa), .p_od(oda), .view({12'd0, echo ? seen[2] : wire_v}), .kick(kick),
         .frame_end(fe_a), .err(er_a), .busy(bz_a));
-    manch b (.clk(clk), .rst_n(rst_n), .clear(clear), .cfg_we(we[1]), .cfg_addr(cfg_addr), .cfg_data(cfg_data), .cfg_hit(), .cfg_word(cw_b), .bad(bad_b), .bad_at(),
+    manch b (.clk(clk), .crc_enable(1'b0), .crc_length(16'd0), .crc_result(32'd0), .crc_feed(), .crc_bit(), .inv_used(), .inv_val(), .inv_pin(), .rst_n(rst_n), .clear(clear), .cfg_we(we[1]), .cfg_addr(cfg_addr), .cfg_data(cfg_data), .cfg_hit(), .cfg_word(cw_b), .bad(bad_b), .bad_at(),
         .live(live), .armed(live), .abort(abort), .freeze(freeze), .zero(1'b0), .q_sel(), .q_empty(1'b1), .q_data(16'd0), .q_pop(), .r_sel(), .r_full(r_full),
         .r_push(push_b), .r_din(db), .own_tx(), .own_rx(), .p_used(pub), .p_pin(), .p_val(pb), .p_od(), .view({12'd0, wire_v}), .kick(1'b0),
         .frame_end(fe_b), .err(er_b), .busy(bz_b));

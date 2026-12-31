@@ -1,8 +1,10 @@
+> **Design proposal of 22 December 2026, written before the hardware.** Not everything in it was built. What the chip has: [table in v31.md](v31.md#two-builds). Results: [verification](verification.md).
+
 # V3.1 architecture guide · Guarded PIO and enhanced FlexIO
 
 **Protocol emulator ASIC · IIT Gandhinagar · 22 December 2026**
 
-**Design status** — This document defines one proposed V3.1 architecture. All features below belong to the same design. The [V3 source](../PIO_Architecture/src/) at `94c7ff5` and [FPGA lab](../FPGA_PIO_V3/proto_lab/) at `0b12be3` are the reference implementations for V3. V3.1 has no RTL, bitstream, measured timing or silicon area result yet. The new field meanings, resource counts and examples below are design choices. The V3 loader cannot consume them.
+**Design status** — This document defines one proposed V3.1 architecture. All features below belong to the same design. The V3 source at `94c7ff5` and FPGA lab at `0b12be3` are the reference implementations for V3. V3.1 has no RTL, bitstream, measured timing or silicon area result yet. The new field meanings, resource counts and examples below are design choices. The V3 loader cannot consume them.
 
 [Architecture](#architecture) · [Resources](#resources) · [Instruction encoding](#instruction-encoding) · [Guards](#guards) · [FlexIO](#flexio) · [Routing](#routing) · [Pins and faults](#pins-and-faults) · [Host and compiler](#host-and-compiler) · [Examples](#examples) · [Protocol coverage](#protocol-coverage) · [Cost](#cost)
 
@@ -83,7 +85,7 @@ The central counts below define the proposed full configuration. Counts with no 
 | Frame storage | Direct word routing | One shared 16 × 16-bit validation buffer for a single bounded frame up to 32 bytes. |
 | Physical I/O | 20 protocol pins, dedicated SPI | Unchanged pin budget and separate host bus. One system clock, nominally 48 MHz. |
 
-**Why these counts?** A full-duplex SPI controller needs two shifters and one timer including CS. Two such links use all four shifters and both TX/RX queue pairs. Their two remaining timers can generate timing references or alarms. A second independent multistep protocol may still require PIO because there is only one transaction sequencer. The [V3 compiler experiment](resource_review/allocation.txt) ran out of shifters on the third allocation. The other proposed counts are engineering choices, without a claim of optimality.
+**Why these counts?** A full-duplex SPI controller needs two shifters and one timer including CS. Two such links use all four shifters and both TX/RX queue pairs. Their two remaining timers can generate timing references or alarms. A second independent multistep protocol may still require PIO because there is only one transaction sequencer. The V3 compiler experiment ran out of shifters on the third allocation. The other proposed counts are engineering choices, without a claim of optimality.
 
 ## Instruction encoding
 
@@ -329,7 +331,7 @@ Inputs pass through synchronization before event selection. The V3 filter settin
 
 ### Defined responses to boundary cases
 
-These rules address [six observations on V3](review_94c7ff5/README.md). They describe desired V3.1 semantics. The V3 evidence still stands.
+These rules address six observations on V3. They describe desired V3.1 semantics. The V3 evidence still stands.
 
 | Condition | V3.1 response |
 |---|---|
@@ -357,7 +359,7 @@ V3.1 retains dedicated SPI for configuration and payload service. Emulating SPI 
 | Routes and pins | Producer, consumer, packing order, frame policy, watermarks, drive permissions, idle values and safe abort behavior. |
 | Runtime state | Initial payloads, which engines are armed, SM run mask, status and expected diagnostic events. |
 
-**Compatibility contract.** V3 currently returns `0x30` for version and supports commands `01` through `16` as documented in the [V3 ABI](../PIO_Architecture/spec/abi.yaml). V3.1 requires a distinct capability profile advertising 32-bit fetch, guard depth, event count and the new data blocks. An image targeting the expanded profile must be refused on V3. The numerical IDs for new SPI commands and register offsets remain unassigned.
+**Compatibility contract.** V3 currently returns `0x30` for version and supports commands `01` through `16` as documented in the V3 ABI. V3.1 requires a distinct capability profile advertising 32-bit fetch, guard depth, event count and the new data blocks. An image targeting the expanded profile must be refused on V3. The numerical IDs for new SPI commands and register offsets remain unassigned.
 
 | Interface function | V3.1 semantics |
 |---|---|
@@ -381,7 +383,7 @@ Sensor input → RX shifter → RX1 → Compare Axxx ─┐
                               └→ Compare 5xxx ─┴→ OR LUT → Timer 1 → ALERT
 ```
 
-The [V3 alarm example](resource_review/alarm.v3) already demonstrates the basic path in RTL. A simulated sensor sends 16 bits at 4 MHz. Three of six words match and generate 2 µs pulses. This uses two timers, one shifter, two masked matches, one LUT and a deadline. The host is idle during the capture. The FIFO must eventually be serviced.
+The V3 alarm example already demonstrates the basic path in RTL. A simulated sensor sends 16 bits at 4 MHz. Three of six words match and generate 2 µs pulses. This uses two timers, one shifter, two masked matches, one LUT and a deadline. The host is idle during the capture. The FIFO must eventually be serviced.
 
 V3.1 adds a numerical alternative. For a sensor reporting integer degrees, assert after three successive readings above 80 and re-arm below 75. For a sensor reporting sixteenths of a degree the thresholds become 1,280 and 1,200. The units and signedness belong to the profile.
 
@@ -389,7 +391,7 @@ V3.1 adds a numerical alternative. For a sensor reporting integer degrees, asser
 
 SM0 checks UART framing and marks the start and end of a bounded message. A reserved CRC unit validates its payload. RX0 feeds the frame buffer. On success the router packs the bytes into TX1. Timer 0 generates SPI select and clock. One TX shifter drives MOSI. An optional second shifter captures MISO into RX1. SM1 remains available for work that does not need the leased queue ends, line unit or pins.
 
-The [V3 card 34](../FPGA_PIO_V3/proto_lab/lab/protocols/p34_v3_bridge.py) demonstrates direct forwarding and internal loopback. The proposed buffer changes the guarantee. A UART framing error or invalid final checksum can prevent the entire SPI transaction. The cost is waiting for the full message before the first outgoing bit.
+The V3 card 34 demonstrates direct forwarding and internal loopback. The proposed buffer changes the guarantee. A UART framing error or invalid final checksum can prevent the entire SPI transaction. The cost is waiting for the full message before the first outgoing bit.
 
 ### Two independent full-duplex SPI links
 
@@ -404,7 +406,7 @@ Direct triggers start each link when data and receive space are available. A ful
 
 ## Protocol coverage
 
-The 20 rows refer to the [original survey](../FPGA_PIO_V3/proto_lab/PROTOCOL_PLAN.md), [implemented cards](../FPGA_PIO_V3/proto_lab/lab/protocols/) and [dashboard limits](../FPGA_PIO_V3/proto_lab/dashboard/README.md). Each row describes a **candidate mapping** on the same architecture. No row is a V3.1 pass claim. FlexIO-only coverage requires both PIO run bits to stay clear. A host that decodes raw samples is different from a hardware decoder.
+The 20 rows refer to the original survey, implemented cards and dashboard limits. Each row describes a **candidate mapping** on the same architecture. No row is a V3.1 pass claim. FlexIO-only coverage requires both PIO run bits to stay clear. A host that decodes raw samples is different from a hardware decoder.
 
 | # | Protocol and scope | Proposed fabric mapping | Boundary or remaining decision |
 |---|---|---|---|
@@ -446,17 +448,17 @@ The wider instruction memory is the largest obvious storage change. The figures 
 
 The subtotal excludes sequencer descriptors, pulse captures, metadata, new counters and all additional configuration registers. A hardwired guard 0 can remove one stored row. Sharing the guard table saves storage but requires two independent SM lookups plus the sequencer’s two condition checks in the same cycle. The two program memories remain private.
 
-The [V3 layout](review_94c7ff5/metrics.json) used about 55.7% of a 1,208,170 µm² core. At the same core size, 65% would represent about 112,400 µm² more final cell area. This is an arithmetic comparison. It does not guarantee routability or define a required target.
+The V3 layout used about 55.7% of a 1,208,170 µm² core. At the same core size, 65% would represent about 112,400 µm² more final cell area. This is an arithmetic comparison. It does not guarantee routability or define a required target.
 
-The [V3 synthesis study](resource_review/README.md) estimated approximately 158,519 µm² for the existing program memories in a hierarchy-preserving map. Doubling width with the same flip-flop style could add a similar order of area. Two additional timer cores and two shifter cores together are about 31,835 µm² by that same estimate. These mapped figures cannot be added directly to placed utilization. The full design has a credible area risk even before the new routing and sequencer are counted.
+The V3 synthesis study estimated approximately 158,519 µm² for the existing program memories in a hierarchy-preserving map. Doubling width with the same flip-flop style could add a similar order of area. Two additional timer cores and two shifter cores together are about 31,835 µm² by that same estimate. These mapped figures cannot be added directly to placed utilization. The full design has a credible area risk even before the new routing and sequencer are counted.
 
 **Timing and power.** A critical path can run from PC through the guard ID, table lookup, event comparison and issue control. A registered guard prefetch must invalidate stale entries on JMP, wrap, skip, error, debug resume and program changes. An extra memory cycle would change branch timing unless explicitly hidden. Clock enables can suppress unused activity. Power savings and maximum frequency remain unmeasured. The system clock target is 48 MHz with one synchronous control domain.
 
-**What the baseline establishes.** In the [V3 SPI comparison](resource_review/timing.html), both paths passed four modes at 100 kHz in RTL. With two preloaded words the clock-edge interval at the word boundary was 14 µs for the original PIO card and 5 µs for the configured fabric. The latter used no active SM. This demonstrates the value of offloading regular timing in that workload. It does not measure V3.1 guard latency, sustained throughput or energy.
+**What the baseline establishes.** In the V3 SPI comparison, both paths passed four modes at 100 kHz in RTL. With two preloaded words the clock-edge interval at the word boundary was 14 µs for the original PIO card and 5 µs for the configured fabric. The latter used no active SM. This demonstrates the value of offloading regular timing in that workload. It does not measure V3.1 guard latency, sustained throughput or energy.
 
 ### Reference material
 
-- [V3 program memory](../PIO_Architecture/src/prog_mem.v), [SM decoder](../PIO_Architecture/src/pio_sm.v) and [instruction encoder](../PIO_Architecture/test/pio_asm.py) define the retained low half.
-- [V3 host interface](../PIO_Architecture/docs/info.md) and [fabric timing and ownership](../PIO_Architecture/docs/v3.md) describe the existing silicon interface at the reference revision.
-- [Architecture survey](../Week_02_Architecture_Survey/Architecture_Pairs_Simple.md) describes Cleo's prepared operations, MatchWire's masked conditions and SPEX's timed transitions. The 32-bit encoding and resource choices here are specific to our proposal.
-- [Current source review](review_94c7ff5/README.md) separates team board reports, local simulations and boundary findings. [Resource study](resource_review/README.md) contains the workload and area evidence behind this guide.
+- V3 program memory, SM decoder and instruction encoder define the retained low half.
+- V3 host interface and fabric timing and ownership describe the existing silicon interface at the reference revision.
+- Architecture survey describes Cleo's prepared operations, MatchWire's masked conditions and SPEX's timed transitions. The 32-bit encoding and resource choices here are specific to our proposal.
+- Current source review separates team board reports, local simulations and boundary findings. Resource study contains the workload and area evidence behind this guide.

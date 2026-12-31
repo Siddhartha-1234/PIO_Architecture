@@ -1,4 +1,4 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+> **Old version.** This page describes V3.2, the version before the submitted chip. The submitted chip has no Ethernet receiver. For the chip in this repository start at the [README](../../README.md).
 
 # V3.2 simultaneous Ethernet transmit and receive
 
@@ -6,7 +6,7 @@ The digital Ethernet block has eight 16-bit FIFO words in each direction. A 10 M
 
 ## What failed
 
-The [earlier standalone test](../test/unit_eth/run_eth.py) estimates host time and allows a queue operation as soon as a word is available. The [new full-chip test](../test/test_eth_duplex.py) drives the SPI pins and reads the actual response. A write includes a free-space response per word. A read starts with a count of zero through eight. Reading a longer burst can require several count nibbles, including a zero while another word is arriving.
+The earlier standalone test (`run_eth.py`) estimates host time and allows a queue operation as soon as a word is available. The new full-chip test (`test_eth_duplex.py`) drives the SPI pins and reads the actual response. A write includes a free-space response per word. A read starts with a count of zero through eight. Reading a longer burst can require several count nibbles, including a zero while another word is arriving.
 
 An important failure occurs when the read ends at the first zero. At an RX offset of 288 core clocks the host collected 15 of the expected 760 words and status 0x0601 indicated a bad frame and overflow. The transmitter still produced a valid frame. Raising CS forced the host to pay for the next command header before it could collect more receive data.
 
@@ -48,7 +48,7 @@ The experiments are optional and separate from the original 135-case inventory. 
 
 ## Back-to-back full-size frames
 
-[The train test](../test/test_eth_train.py) overlaps the last three TX payload words with the next packet's length and first four data words. It adds two receive service windows during the gap and next preamble to collect FCS and status. The peer supplies an exact 576-clock gap. TX uses 577 clocks including its idle-state transition.
+The train test (`test_eth_train.py`) overlaps the last three TX payload words with the next packet's length and first four data words. It adds two receive service windows during the gap and next preamble to collect FCS and status. The peer supplies an exact 576-clock gap. TX uses 577 clocks including its idle-state transition.
 
 At offsets 0, 288 and 959, three frames per direction passed each time. A separate 12-frame run at offset 288 received 9,120 words exactly, with valid transmitted FCS, all expected bytes in both directions and no overflow or underrun. Status 0x800C reports link and 12 frames. This is a finite RTL test through the quad SPI pins with the IHP memory model. A physical peer, continuous traffic with arbitrary host pauses and clock drift remain unverified.
 

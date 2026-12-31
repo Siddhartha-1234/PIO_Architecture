@@ -16,6 +16,13 @@ Use the connector labels on the board. Power each board from its own USB connect
 
 ## 2. Load the FPGA without Vivado
 
+| Image in `prebuilt/` | What it is | On a board |
+|---|---|---|
+| `shared60.bit` | the Verilog of this repository at 60 MHz, as the chip. Vivado 2026.1, timing met (30 Dec 2026) | **passes everything, 31 Dec 2026**: [results](../docs/board_results.md) |
+| `shared40.bit` | the first version of this design at 40 MHz, with the guards in flip-flops. Built with open tools only (29 Dec 2026) | not run by us |
+
+**Use `shared60.bit`**, and `--mhz 60` in every later command. We loaded it with the Vivado hardware manager. The two ways below load it too, but we have not tried them with this image on a board.
+
 Run from the repository root. Choose **one** JTAG method. Close programs holding JTAG. Set the board to USB power and turn it on. These steps replace the running FPGA design until power-off.
 
 ### Windows with the existing FTDI driver
@@ -30,7 +37,7 @@ py fpga/tools/basys3.py detect BOARD_SERIAL
 py fpga/tools/basys3.py load BOARD_SERIAL
 ```
 
-Look for INIT=1 and DONE=1. Press and release the centre button and move to step 3. The script is restricted to the bundled 40 MHz image and its checksum.
+Look for INIT=1 and DONE=1. Press and release the centre button and move to step 3. The script loads `shared60.bit`, after a check of its checksum. For the other image add `--image shared40`.
 
 ### Standard openFPGALoader
 
@@ -38,10 +45,16 @@ Use the host that owns the USB cable with a working openFPGALoader installation.
 
 ```powershell
 openFPGALoader -b basys3 --detect
-openFPGALoader -b basys3 fpga/prebuilt/shared40.bit
+openFPGALoader -b basys3 fpga/prebuilt/shared60.bit
 ```
 
-This loads volatile FPGA configuration. Power cycling loses it. Do not add the flash option. Press and release the centre button once after loading. Rebuild from source on Linux with an OpenXC7 distribution containing Yosys, nextpnr-xilinx, the Artix-7 database, fasm2frames and xc7frames2bit.
+This loads volatile FPGA configuration. Power cycling loses it. Do not add the flash option. Press and release the centre button once after loading.
+
+### Build your own bitstream (not needed)
+
+**60 MHz, with Vivado:** `vivado -mode batch -source fpga/build.tcl`. Only if the timing passes, load `fpga/out/pio_test.bit`.
+
+**40 MHz, with open tools only,** on Linux with an OpenXC7 distribution containing Yosys, nextpnr-xilinx, the Artix-7 database, fasm2frames and xc7frames2bit:
 
 ```bash
 export OPENXC7_ROOT="$HOME/.local/opt/openxc7-20261218"
@@ -49,7 +62,7 @@ BOARD_MHZ=40 bash fpga/build.sh
 openFPGALoader -b basys3 fpga/out/shared40.bit
 ```
 
-The two commands for loading a bitstream are alternatives. Review the final frequency and errors in `fpga/out/shared40.route.log`. The 40 MHz profile selects a different MMCM divider, reports 40000 kHz and permits two clocks per TX half-bit. For an independent 60 MHz build, run `vivado -mode batch -source fpga/build.tcl`. Only after timing passes, load `fpga/out/pio_test.bit` and use `--mhz 60` below. Never use the 60 MHz timing settings with the 40 MHz image.
+Review the final frequency and errors in `fpga/out/shared40.route.log`. The 40 MHz profile selects a different MMCM divider, reports 40000 kHz and permits two clocks per TX half-bit. Never use the 60 MHz timing settings with the 40 MHz image.
 
 ## 3. Prepare the ESP32 and identify ports
 
@@ -67,8 +80,8 @@ Install pyserial even when using the IDE. Replace COM6 with the ESP32 port and C
 ## 4. Probe first, then run the suite
 
 ```powershell
-py fpga/tools/board.py --esp COM6 --mhz 40 --case probe
-py fpga/tools/board.py --esp COM6 --fpga COM7 --mhz 40 --case all --out captures
+py fpga/tools/board.py --esp COM6 --mhz 60 --case probe
+py fpga/tools/board.py --esp COM6 --fpga COM7 --mhz 60 --case all --out captures
 ```
 
 The probe reads version 0x32, the clock, feature word 0x0EE5 and 64 wide addresses. The full run overwrites volatile programs and resets configuration between examples. Save any existing work first. To repeat a single test, replace `all` with a case name.
@@ -83,9 +96,21 @@ The probe reads version 0x32, the clock, feature word 0x0EE5 and 64 wide address
 
 Open the four HTML files under captures. Zoom with the mouse wheel and drag to pan. The BIN files hold little-endian 16-bit samples and VCD files open in GTKWave. There are 8192 samples with 1024 before the trigger. The first four channels are management SPI. JC1–JC4 are the internal output signals. For physical timing check the connector with a scope or independent analyzer. The onboard recorder shares the design clock and cannot verify absolute frequency.
 
+## 5. Run a compiled example
+
+Any text in [examples](../examples) can be compiled and loaded over the same ESP32. This one sends the LED driver pattern on JC1 to JC3 again, now from the text:
+
+```powershell
+$env:PYTHONPATH="tools"
+py -m v3c examples/tlc5947.v3 -o captures
+py runtime/run_image.py captures/tlc5947.image.json --port COM6
+```
+
+Chip pins 8 to 14 are JC1 to JC4 and JC7 to JC9, pins 0 to 7 are JB, pins 15 to 19 are JXADC. The loader reads the program and most settings back and stops at a difference. The compiled examples ran in simulation. On a board we have only tried one of them, the UART to SPI bridge.
+
 ## Troubleshooting and evidence
 
 - Port busy or no reply from the ESP32 — close Serial Monitor, check COM numbers, USB cables and the sketch. For a mismatch on probe, check JA orientation, ground, the bitstream and clock selection.
 - Probe passes but capture times out — check the second UART. LED15 means armed, LED14 means sending. Reset once and retry the individual case. A capture covers only the trigger window. Earlier SPI uploads can be outside it.
-- Unexpected samples — save the failed HTML, VCD and console output before retrying. Verify no jumper or device drives an output. Compare with the [simulation examples](../docs/results.md).
+- Unexpected samples — save the failed HTML, VCD and console output before retrying. Verify no jumper or device drives an output. Compare with the [recordings of our board](../docs/board_results.md).
 - Record the Git revision, bitstream SHA-256, board clock, ESP32 core version and console output with the captures. Keep failures. A digital frame on JC does not demonstrate Ethernet reception, link integrity or interoperability.

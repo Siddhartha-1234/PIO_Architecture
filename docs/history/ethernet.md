@@ -1,4 +1,4 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+> **Old version.** This page describes the versions 3.1 and 3.2. The submitted chip sends Ethernet frames in another way and has no Ethernet receiver. For the chip in this repository start at the [README](../../README.md).
 
 # 10BASE-T (block `eth10`, page 0E, 60 MHz version only)
 

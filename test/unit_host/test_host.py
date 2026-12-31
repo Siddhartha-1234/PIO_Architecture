@@ -197,7 +197,7 @@ async def old_commands(dut):
     for m in range(2):                                       # both memories end the same
         for a in range(64):
             assert int(dut.n_mem.g_mem[m].mem[a].value) == int(dut.o_mem.g_mem[m].mem[a].value)
-    assert (await h.xfer([0x0A, 0]))[1] == 0x31
+    assert (await h.xfer([0x0A, 0]))[1] == 0x32
 
 
 @cocotb.test()
@@ -210,7 +210,7 @@ async def wide_program(dut):
     async def check(where):
         for m in range(2):
             k = d.n_mem.g_mem[m]                           # the word is stored in two halves
-            got = [int(k.g_x.ext[a].value) << 16 | int(k.mem[a].value) for a in range(64)]
+            got = [int(k.g_xram.ext[a].value) << 16 | int(k.mem[a].value) for a in range(64)]
             assert got == model[m], where
 
     def word_bytes(ws):
@@ -429,10 +429,10 @@ async def halt_while_promised(dut):
 
 @cocotb.test()
 async def short_high(dut):
-    """Commands 10, 12, 0E, 0F, 18 with SCK high for only 2 clocks."""
+    """Commands 10, 12, 0E, 0F, 18 with SCK high for only 3 clocks. (2 are too few to read back a program: it is in an SRAM.)"""
     h, r = Host(dut), random.Random(SEED)
     await h.fresh()
-    h.hi = 2 * T
+    h.hi = 3 * T
     ws = [r.getrandbits(32) for _ in range(4)]
     await h.xfer([0x17, 0] + [w >> k & 255 for w in ws for k in (24, 16, 8, 0)])
     for _ in range(60):

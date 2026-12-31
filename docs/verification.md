@@ -1,23 +1,83 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
-
 # Verification
 
-SIM = simulation, LOCAL = our own layout run, HW = on the FPGA board.
+What was checked on the submitted chip, how, and what is still weak. SIM = simulation, LOCAL = our own layout run, GITHUB = the official workflow, HW = on the FPGA board.
 
-## Compiler and example programs (29 Dec 2026)
+## The submitted chip
+
+60 MHz, four SRAMs, commit `dd82e08` and later. The Verilog and the layout settings have not changed since that commit.
 
 | Check | Result |
 |---|---|
-| Wrong descriptions, `tools/test_v3c.py` | 148 of 148 refused with the expected message (31 Dec 2026) |
-| Packets, counters and guards from the text to the pins, 60 MHz, `test_packets.py` | 6 of 6 (SIM). The settings of the Ethernet frame and of the CRC-8 packet are the same as in `test/packet_image.py`, which passed on the FPGA board. The compiled versions have not run on the board. Not part of the gate-level tests |
-| Damaged examples, same file | 60,000 random ones: no crash, and everything accepted passes the second checker |
-| Examples against the programs that passed on the board (`compiler/tests/test_cards.py`, needs the FPGA repository) | same words and settings at 48 and 60 MHz for UART, SPI (all modes, both roles), I2C, 1-Wire, PS/2, JTAG and SWD. Known differences: CAN has two more words that set its output to 1 before anything else, WS2812 has the times of the data sheet |
-| From the text to the pins, 60 MHz, `test_images.py`, `test_heldout.py`, `test_examples.py` | 13 of 13 (SIM). `test_examples.py` is not part of the gate-level tests |
-| A protocol from no plan: DHT22 | written only with `docs/v3c.md`. The first text was refused (a delay too long for one instruction), the second one worked. Sensor times from memory, model and program by the same author: no proof for a real sensor |
+| Lint, Verilator `-Wall` | no message |
+| Tests through the pins of the chip, 60 MHz | **154 of 154 pass** (SIM, 31 Dec 2026). 4 of them check nothing: they belong to blocks that this chip does not have |
+| The same with the IHP model of the SRAM | 146 of 146 (SIM, 30 Dec, before the last 8 tests of compiler and datasheet were written) |
+| Random programs, settings and pins against a Python model, every register in every clock | equal: the two standard runs, and 12 more with other seeds (SIM) |
+| Formal proofs, `formal/run.sh` | 6 of 6 pass (31 Dec 2026). Event bank and pin owner for any length, timer for 40 clocks, queue route for 20 clocks |
+| Block tests, `test/unit_*/run.sh` | 8 of 8 pass (SIM, 31 Dec 2026) |
+| Layout from scratch | 0 setup, hold, wiring, LVS and antenna errors (LOCAL and GITHUB). Setup reserve 1.41 ns at the slow corner, hold reserve 0.065 ns at the fast corner. **33 signals are slower than their limit and 3 loads are higher**, see [layout](shared_layout.md) |
+| Tiny Tapeout precheck | pass (GITHUB), 10 of 10 (LOCAL) |
+| Gate-level tests on the finished netlist | 138 pass, 2 skipped (GITHUB); 144 of 144 (LOCAL). Without wire delays: the timing rests on the static analysis |
+| FPGA board, 60 MHz | [45 of 45 test cards, packet tests and memory test pass](board_results.md) (HW, 31 Dec 2026). With the block RAM of the FPGA in place of the IHP SRAM |
+
+## The compiler
+
+| Check | Result |
+|---|---|
+| Wrong descriptions, `tools/test_v3c.py` | 148 of 148 refused with the expected message |
+| Damaged examples | 3,000 in each run of that test, 40,000 in one long run: no crash, and everything that was accepted passes the second checker |
+| Second checker, `tools/v3c/verify.py` | reads each finished image back without using code of the compiler, and checks pins, queues, rates and limits again |
+| From the text to the pins, 60 MHz | UART, SPI in all modes, I2C, WS2812, DHT22, SSI, timers and routes, packets, guards, counters (SIM): `test_examples.py`, `test_images.py`, `test_heldout.py`, `test_packets.py` |
+| Examples against the programs that passed on the board | same words and settings for UART, SPI, I2C, 1-Wire, PS/2, JTAG and SWD, compiled for `v31_eth60`. Known differences: CAN has two more words that set its output to 1 first, WS2812 has the times of the data sheet. The check needs the FPGA project |
+| The Ethernet and CRC-8 packets | the settings are the same as those of `test/packet_image.py`, which passed on the board |
+
+The compiled files themselves have not run on the board, except the UART to SPI bridge (card 34).
+
+## Protocols that were not planned
+
+The question behind the competition is whether the chip can do a protocol that nobody thought of when it was designed. Three trials, all without a change of the Verilog:
+
+- **SSI encoder**: chosen after the version 3 blocks were frozen. [The whole trial](heldout/README.md), with the one real mistake it found (in our loader).
+- **DHT22**: written only with the language guide. The first text was refused (a delay too long for one instruction), the second one worked (SIM). The sensor times are from memory, and the same author wrote model and program.
+- **TLC5947** LED driver: written from the TI data sheet, runs on the board (HW). No real LED driver was connected.
+
+## Errors that the checks found
+
+| Where | What | Found by |
+|---|---|---|
+| Chip | "Is this queue route set up correctly" looked at the route after the commit instead of before: wrong settings were never refused | block test |
+| Chip | One loop variable in two `always` blocks: two drivers for one signal | the first layout. Two simulators had not noticed it |
+| Chip | Hold time at the SRAM pins missed in several layouts | timing analysis. [How it was solved](shared_layout.md) |
+| CAN program | The acknowledge was 125 clocks long on a long bus: the receiver followed its own edge | bus model |
+| Loader | `read()` stopped at the first empty queue and lost a word that came later in the same transfer | SSI trial |
+| Compiler example `sync_receive` | A clock edge from before the select signal added a false bit | review, then a stricter test |
+| Datasheet | The bytes of the SPI example were for the old 48 MHz clock | reading. Now `test/test_datasheet.py` runs the printed bytes |
+| Block tests | Three of them had not been run since the program memory moved into SRAM, and failed. The benches were out of date, not the chip | running everything again for this page |
+
+## What is weak
+
+- **One author for both sides.** Partners like the CAN node, PS/2 keyboard, SWD target, USB host and the sensors are models or ESP32 programs of ours. A shared misunderstanding of a protocol would not show.
+  No real device, no commercial analyzer.
+- **The IHP SRAM exists only as a model and in the layout.** The FPGA cannot test it.
+- Formal proofs of the timer and the route stop after 40 and 20 clocks. Packing and replay of a queue are only simulated.
+- Planted bugs: 41 errors were put into version 3 on purpose, and all were found in the end (below). For the blocks added later this was not done.
+- The random tests do not cover the SPI command decoder. Directed tests do.
+- Settings written with command `02` cannot be read back.
+
+## Use of AI
+
+An AI assistant (Claude) wrote most of the Verilog of versions 3 and 3.1, the Python models, the tests, the compiler, the loader, the layout settings and the documents, from plans that the team approved. In the submitted chip it
+also moved the guards into SRAM, closed the timing and updated the compiler. This statement does not cover the first design of the shared packet sender (commit `fdc8030`), which Dhruv Bhavsar made.
+
+What decided whether something is right was never the AI: simulators, formal tools, the layout tools with their checks, and the board. Mistakes of the AI that these checks found are in the table above. More of them: a wrong mask
+in the model, three errors in the CRC test cards, and four gaps in the tests that the planted bugs showed.
+
+# Earlier versions
+
+The rest of this page is the record of the versions before. Their numbers do not belong to the submitted chip.
 
 ## Version 3.1
 
-**On the FPGA board (HW, 24 Dec 2026):** the 48 MHz version (branch `v3.1`: guards and counters, no Ethernet) passes all 45 protocol cards.
+**On the FPGA board (HW, 24 Dec 2026):** the 48 MHz version 3.1 (guards and counters, no Ethernet) passes all 45 protocol cards.
 **The 60 MHz version with program memory in RAM (HW, 28 Dec 2026)** passes 44 of 45 protocol cards, the program memory test, and 20 of 20 Ethernet frames in a loop. The
 FPGA has its own block RAM there, not the IHP SRAM. The 45th card had an image for 48 MHz only; its new 60 MHz image passes in simulation (SIM). The board results further below belong to version 3.
 
@@ -37,7 +97,7 @@ FPGA has its own block RAM there, not the IHP SRAM. The 45th card had an image f
 | Formal (`formal/run.sh`) | no counterexample. Event bank and pin owner for any length; timer as in version 3 for 40 clocks, with any fraction and restart for 14; direct route for 20 |
 | Layout of the Ethernet build at 60 MHz without SRAM, RTL of commit `f626804` (LOCAL) | setup +0.42 ns (slow corner), hold +0.09 ns; 0 violations of setup, hold, DRC, LVS, antenna, slew and capacitance; 39,961 cells, 53.6 %. The run went on from the saved steps of an earlier run with the same RTL |
 | Gate-level tests on the netlist of this layout | 122 / 122 (SIM). The two random tests are not part of it; tests of missing blocks, and 6 tests without a compiler target at 60 MHz, end at once and count as passed |
-| Official GitHub build | without SRAM (commit `fabff67`): failed, setup -0.63 ns. With SRAM: running on 26 Dec 2026, no result yet |
+| Official GitHub build | without SRAM (commit `fabff67`): failed, setup -0.63 ns. With SRAM (`205e44d`): layout, precheck and gate-level tests pass (26 Dec 2026) |
 
 New protocol tests through the pins: a CAN node with acknowledge, arbitration loss, stuff errors and a wrong CRC (`test_can_node`), JTAG (`test_jtag`), PS/2 in
 both directions (`test_ps2`), SWD (`test_swd`), HDLC and the other blocks (`test_v31`).
@@ -101,9 +161,3 @@ The LUT counts are from the version before the fixes of 22 Dec.
 - Settings written with command `02` cannot be read back.
 - Gate-level tests have no wire delays; timing rests on the static analysis.
 - The full FPGA build has only 0.18 ns of slack.
-
-### Use of AI
-
-The RTL of versions 3 and 3.1, the model, tests, compiler, loader and documents were written by an AI assistant (Claude) from a plan approved by the team. What
-judged them is deterministic: simulators, formal tools, the layout flow and its checks. Mistakes that these checks found in the AI's own work: a word lost in
-`loader.read()`, three errors in the CRC cards, a wrong mask in the model, and four gaps in the tests.

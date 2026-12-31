@@ -1,56 +1,29 @@
-# Sample testbench for a Tiny Tapeout project
+# Tests
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+They run on [cocotb](https://www.cocotb.org) and Icarus Verilog. Every test here drives only the pins of the chip, as a host and its devices would. What the results mean, and what is weak: [docs/verification.md](../docs/verification.md).
 
-## Setting up
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r test/requirements.txt          # and: sudo apt install iverilog make
+cd test
+make -B && python -m cocotb_tools.check_results results.xml
+```
 
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
+`make` ends without an error even if a test fails. The second command gives the real result.
 
-## What is tested
+One file only: `make -B COCOTB_TEST_MODULES=test_examples`. With the IHP model of the SRAM: `make -B SRAM=yes`, with `PDK_ROOT` set.
 
 | File | Content |
 |---|---|
-| `test.py` | Host commands, instructions, UART, SPI, I2C start, errors, resets |
-| `test_line.py` | Bit timer, NRZI, stuffing, CRC (USB and CAN coding) |
-| `test_v21.py` | Fast writes, read-back, reset release, side-set, autopull, CAN arbitration and bit errors |
-| `test_random.py` + `model.py` | Random programs, settings, pins and host activity. Every register and pin against a Python model in every clock. RTL only. Longer runs: `make COCOTB_TEST_MODULES=test_random SEED=7 CLOCKS=400000` |
+| `test_datasheet.py` | the two examples of the datasheet, byte for byte |
+| `test_examples.py` | compiled examples to the pins: UART, SPI in all modes, I2C, WS2812, DHT22 |
+| `test_packets.py` | compiled packets (Ethernet frame, CRC-8), counters, guards |
+| `test_images.py`, `test_heldout.py` | more compiled examples, the loader and its refusals, the SSI encoder |
+| `test.py`, `test_line.py`, `test_v21.py` | host commands, instructions, errors, resets, line unit (USB and CAN coding), side-set, autopull |
+| `test_v3.py`, `test_v3_fabric.py`, `test_v31.py`, `test_parity.py` | timers, shifters, tables, routes, debugger, guards, counters |
+| `test_v32.py`, `test_shared.py`, `test_sram.py` | clock fraction, CRC monitor, packet sender, program memory |
+| `test_can_node.py`, `test_jtag.py`, `test_ps2.py`, `test_swd.py` | whole protocols against a model of the other side |
+| `test_random.py` with `model.py`, `test_random_v3.py` with `model_v3.py` | random programs, settings and pins. Every register against a Python model in every clock. Longer: `make COCOTB_TEST_MODULES=test_random SEED=7 CLOCKS=400000` |
+| `unit_*/run.sh` | single blocks. Some compare with an older version of the block from git, so they need a full clone |
 
-## How to run
-
-To run the RTL simulation:
-
-```sh
-make -B
-```
-
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
-
-Then run:
-
-```sh
-make -B GATES=yes
-```
-
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
-
-```sh
-make -B FST=
-```
-
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+**Gate level.** Copy the netlist of a layout to `gate_level_netlist.v`, then `make -B GATES=yes`. The `gds` workflow does this by itself. The random tests and the compiled examples are left out there.

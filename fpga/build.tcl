@@ -1,4 +1,4 @@
-# build.tcl: SRAM trial (guards, counters, Ethernet) for the Basys 3 at 60 MHz. Separate from basys3_pio and basys3_eth, which stays as it is.
+# build.tcl: the chip (../src) for the Basys 3 at 60 MHz.
 #   vivado -mode batch -source build.tcl -tclargs NAME     NAME = perf (default) or retime
 # Results in out/NAME/. The bitstream out/pio_test.bit is written only when setup and hold timing are met.
 set dir [file dirname [file normalize [info script]]]

@@ -1,4 +1,6 @@
-# Programming the shared 60 MHz profile
+# Guards, clock fraction and the packet sender
+
+The registers behind the statements `guard`, `packet` and `baud=` of the [compiler](v3c.md). The instruction itself is in [isa.md](isa.md).
 
 ## Instructions
 
@@ -14,7 +16,7 @@ Each machine has 64 addresses. Each now accepts either a 16-bit instruction or a
 | 17–16 | Counter operation |
 | 15–13, 12–8, 7–0 | Base opcode, delay or side-set field, arguments |
 
-The [encoding](v31.md) is unchanged. A zero mask always passes. Configure a selector, value and mask for a real wait. The board test requires event 20 (IRQ 0) in guard row 1 and executes slot 63 on both machines. The RTL test also uses a sticky external edge.
+The encoding is the same as in [version 3.1](v31.md). A zero mask always passes. Configure a selector, value and mask for a real wait. The board test requires event 20 (IRQ 0) in guard row 1 and executes slot 63 on both machines. The RTL test also uses a sticky external edge.
 
 ## Clock divider
 

@@ -5,33 +5,34 @@ sections.
 
 ## How it works
 
-A small programmable I/O engine, in the style of the RP2040 PIO. A new program gives a new protocol. The silicon does not
-change.
+A programmable engine for serial protocols, in the style of the RP2040 PIO. A new program gives a new protocol. The silicon does not change, and it
+has no UART, SPI or I2C block.
 
-- Two state machines (SM0, SM1), each with its own 64 x 16-bit program memory, clock divider, registers X, Y, OSR and ISR,
-  and an 8-word transmit queue and receive queue.
-- One instruction per tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET, each with a delay of 0 to 31 ticks.
-- A line unit in each state machine: a bit timer that follows the sender's clock, NRZI, bit stuffing (USB and CAN rules) and
+- Two state machines (SM0, SM1), each with 64 program words, a clock divider with a fraction, registers X, Y, OSR and ISR, and an 8-word transmit queue
+  and receive queue.
+- One instruction per tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET, each with a delay of 0 to 31 ticks (`docs/isa.md`).
+- Every instruction can have a guard: it starts only when a chosen combination of events is true, with a time limit, and it can use the events up. The
+  events come from pin edges, timers, queues, counters, compare units and the packet sender.
+- A line unit in each state machine: a bit timer that follows the sender's clock, NRZI, bit stuffing (USB, CAN and HDLC rules) and
   a CRC of 1 to 16 bits. Every number in it is a setting. The unit knows no protocol.
-- Side-set (every instruction can also drive one pin) and autopull / autopush, so an SPI controller is two instructions.
+- Side-set (an instruction can also drive one more pin) and autopull / autopush, so an SPI controller is two instructions.
 - Waits with a time limit, error codes, an error address, and a wait for a change on any of 13 input pins.
-- Version 3: two timers, two shifters, four logic tables, two match units, a deadline, input filters, edge capture, a queue route and a
-  debugger. They move data between pins and queues without a program, or together with one. All off after a reset. See `docs/v3.md`.
-- Version 3.1: program words with a guard (wait for a combination of events, with a time limit), two event counters, compare with numbers,
-  replay of a queue, HDLC stuffing and a four-wire host link. All off after a reset. The sources have more blocks that do not fit on this chip.
-  See `docs/v31.md`.
-- The shared 60 MHz experiment adds fractional PIO timing and a single programmable CRC monitor. Each of the
-  64 addresses in each machine now has a 16-bit guard extension. The Manchester transmitter can send a
-  programmable prefix, FIFO data, optional zero fill and a 1–32 bit CRC. Ethernet is one digital transmit
-  example. This design has no dedicated Ethernet receiver or link maintenance. See `docs/shared.md`.
-- The compiler's target for this chip is `shared60` (`docs/v3c.md`). Bit times in this text that are given for 48 MHz are 1.25 times as fast here.
-- Program memory: one IHP SRAM (64 x 16) for each state machine. Two rules follow from it:
-  - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written. A subsequent partial reload leaves unwritten slots executing JMP 0. Raw SPI readback can still show the retained lower words.
+- Blocks that work without a program, or together with one: two timers, two shifters, four logic tables, two match units, a deadline, two event counters,
+  input filters, edge capture, a queue route from one state machine to the other, and a debugger (`docs/v3.md`, `docs/v31.md`).
+- A packet sender: a prefix of your choice, data from a queue, zeros up to a length and a CRC of 1 to 32 bits, Manchester coded on one or two pins. An Ethernet frame at
+  10 Mbit/s is one set of numbers for it (`docs/shared.md`). The chip has no Ethernet receiver and sends no link pulses.
+- After a reset all of this is off, except the plain state machines.
+- Program memory: four IHP SRAMs of 64 x 16 bits, two for each state machine (instructions, guards). Two rules follow from it:
+  - Load a program before you start the state machine. The SRAM holds random values after power-up, so a state machine executes nothing until its memory was written.
+    If you load only a part, the words that were never written run as JMP 0.
   - The next address and the wrap cost nothing. Every other change of the program address (taken jump, computed jump, error handler, skipped `LDI`) costs
     one more clock at full speed. A clock divider of 2 or more, or a delay on the jump, hides it.
 - 20 protocol pins: pins 0-7 on `uio` (in or out), pins 8-14 on `uo[0..6]`, pins 15-19 on `ui[3..7]`.
 
-The host (for example an RP2350) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 60 MHz.
+The host (for example the RP2350 of the demo board) loads programs and settings over SPI (mode 0) on `ui[0..2]` and `uo[7]`. Clock: 60 MHz. The chip loses its program when it is
+switched off or another project is selected: load it again after that.
+
+Programs are written as text and compiled on a PC: `docs/v3c.md`, with examples in `examples/`.
 
 ## How to test
 
@@ -54,7 +55,7 @@ SPI commands (first byte after CS_n falls):
 | `0D addr hi lo hi lo ...` | Fast write of program memory, address as in `01`, counts up |
 | `0E addr 00 00 ...` | Read program memory, address as in `01` (00 = SM0), counts up. Stop that state machine first: while it runs, every answer is 00 |
 | `0F sm 00 00 ...` | Read registers: {stopped, waiting, constant next, running, 0, error[4:0], address[5:0]}, X, Y, ISR, OSR, {ISR bits, OSR bits}, {TX words, RX words}, CRC, pins 15-0, pins 19-16 |
-| `10` to `16` | Version 3: capability table, settings, IRQ set, commit and arm, debugger, event flags. See `docs/v3.md` |
+| `10` to `16` | Capability table, settings of the other blocks, IRQ set, commit and arm, debugger, event flags. See `docs/v3.md` |
 | `17 addr b3 b2 b1 b0 ...` | Write program words with their guards, address as in `01`, counts up |
 | `18 addr 00 ...` | Read program words with their guards (stopped machines only) |
 | `1C sm`, `1D sm` | Write or read a queue with four data wires. See `docs/v31.md` |
@@ -78,22 +79,40 @@ Error codes from the hardware: 1 time limit, 2 CRC, 3 stuffing, 4 bit lost, 5 se
 6 sent 0 but the line was 1, 7 a guard stayed false for its whole time limit, 8 a guard that had to be true was false. With side-set on, instruction bit 11 is the pin value and delays are 0 to 15 ticks (0 to 7 for a JMP
 in long-jump mode).
 
-The instruction encoder `test/pio_asm.py` lists every instruction.
+Error codes and instructions are explained in `docs/isa.md`.
 
-Example: UART transmit on `uo[0]` at 115,385 baud (60 MHz clock):
+`test/test_datasheet.py` sends the bytes of the two examples below to the chip in simulation, exactly as they are printed here.
 
-1. Load `E001 80A0 E027 E700 6001 0644 E701` at addresses 0-6 (`01 00 E0 01`, `01 01 80 A0`, ...).
-2. `02 00 00 00 41` (divider 65), `02 00 01 01 08` (OUT and SET base = pin 8), `02 00 03 01 06` (wrap 1..6).
-3. `03 01` (run SM0), then `04 00 00 41`. The chip sends "A".
+### Example 1: UART transmit on `uo[0]`, 115,385 baud
 
-Example without a program: SPI at 1 MHz, mode 0, MOSI `uo[0]`, SCK `uo[1]`, CS `uo[2]`, MISO `ui[3]` (`examples/spi_a5.v3`):
+1. Reset everything: `09 E3`
+2. Load seven words into SM0: `0D 40 E0 01 80 A0 E0 27 E7 00 60 01 06 44 E7 01`
+3. Clock divider 65, so that 8 ticks are one bit: `02 00 00 00 41`
+4. Pin 8 (`uo[0]`) for OUT and SET: `02 00 01 01 08`
+5. Repeat words 1 to 6: `02 00 03 01 06`
+6. Run SM0: `03 01`
+7. Send a byte: `04 00 00 41`. The chip sends "A".
 
-1. `11 01 00 00 01`, `11 01 01 00 18`, `11 01 02 00 10`, `11 01 03 00 09`, `11 01 04 00 0A`, `11 01 05 00 18`, `11 01 06 00 18`, `11 01 07 00 01`,
-   `11 01 08 00 00` (timer 0), `11 02 00 00 01`, `11 02 01 00 08`, `11 02 02 00 08`, `11 02 03 00 00`, `11 02 04 00 01`, `11 02 05 00 00` (transmit),
-   `11 02 10 00 02`, `11 02 11 00 08`, `11 02 12 00 0F`, `11 02 13 00 00`, `11 02 14 00 01`, `11 02 15 00 00` (receive), `11 00 00 00 01` (enable).
-2. `14 01` (commit), `0C 01 00 A5` (the byte to send), `14 02` (arm). The chip sends A5.
-3. `05 01 00 00` reads the byte that came back.
+The program, one word per line: `set pins 1`, `pull`, `set x 7`, `set pins 0 [7]` (start bit), `out pins 1`, `jmp x-- 4 [6]` (8 data bits), `set pins 1 [7]` (stop bit).
+
+### Example 2: SPI at 1 MHz without a program
+
+Mode 0, 8 bits, MOSI `uo[0]`, SCK `uo[1]`, CS `uo[2]`, MISO `ui[3]`. The text for the compiler is `examples/spi_a5.v3`.
+
+1. Reset everything: `09 E3`
+2. Timer 0 makes SCK (half period 30 clocks, 16 edges) and CS: `11 01 00 00 01`, `11 01 01 00 1E`, `11 01 02 00 10`, `11 01 03 00 09`, `11 01 04 00 0A`, `11 01 05 00 1E`,
+   `11 01 06 00 1E`, `11 01 07 00 01`, `11 01 08 00 00`
+3. Shifter 0 sends 8 bits from queue TX1: `11 02 00 00 01`, `11 02 01 00 08`, `11 02 02 00 08`, `11 02 03 00 00`, `11 02 04 00 01`, `11 02 05 00 00`
+4. Shifter 1 receives 8 bits into queue RX1: `11 02 10 00 02`, `11 02 11 00 08`, `11 02 12 00 0F`, `11 02 13 00 00`, `11 02 14 00 01`, `11 02 15 00 00`
+5. Switch on, check the settings (commit): `11 00 00 00 01`, `14 01`
+6. The byte to send, start (arm): `0C 01 00 A5`, `14 02`. The chip sends A5.
+7. Read the byte that came back: `05 01 00 00`
 
 ## External hardware
 
-An SPI host (RP2350 or any microcontroller). Keep SCK at or below clk/8 (7.5 MHz).
+- An SPI host (the RP2350 of the demo board or any microcontroller). Keep SCK at or below clk/8 (7.5 MHz), and high and low for at least 4 clocks (67 ns) each. With a
+  shorter high time the chip returns zeros when it reads back a program.
+- 3.3 V signals only.
+- Pull-up resistors for open-drain buses (I2C, 1-Wire, PS/2, DHT22, SHT1x): 4.7 kOhm to 3.3 V on each line. The chip has none.
+- A transceiver where the bus is not a 3.3 V logic signal: CAN (3.3 V CAN transceiver), RS-232, RS-485, DALI, encoders with RS-422.
+- Ethernet: the two outputs are logic signals. Never connect them to a network cable or port. A line driver and a transformer are needed, and we have not built one.

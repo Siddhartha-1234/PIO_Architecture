@@ -58,10 +58,10 @@ TOPLEVEL = tb
 comma := ,
 # List test modules to run, separated by commas and without the .py suffix:
 # The first four are the tests of version 2.1, unchanged except for the version number.
-COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_examples,test_heldout,test_v31,test_shared,test_can_node,test_jtag,test_ps2,test_swd,test_sram,test_v32,test_packets
+COCOTB_TEST_MODULES ?= test,test_line,test_v21,test_random,test_v3,test_v3_fabric,test_random_v3,test_parity,test_images,test_examples,test_heldout,test_v31,test_shared,test_can_node,test_jtag,test_ps2,test_swd,test_sram,test_v32,test_packets,test_datasheet
 ifeq ($(GATES),yes)
 # The example programs run on the RTL only: they add nothing about the netlist, and minutes of UART and I2C take hours there.
-override COCOTB_TEST_MODULES := $(subst $(comma)test_packets,,$(subst $(comma)test_examples,,$(COCOTB_TEST_MODULES)))
+override COCOTB_TEST_MODULES := $(subst $(comma)test_datasheet,,$(subst $(comma)test_packets,,$(subst $(comma)test_examples,,$(COCOTB_TEST_MODULES))))
 endif
 export V3_ROOT ?= $(PWD)/..
 

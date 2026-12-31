@@ -1,12 +1,12 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+> **Old version.** This page describes V3.2 (branch `experiment/v3.2`) and the versions before it. File paths in it are from that time. For the chip in this repository start at the [README](../../README.md).
 
 # PIO V3.2 · 60 MHz programmable protocol engine
 
-[Architecture and registers](docs/v32.md) · [Fractional divider example](examples/v32_fraction.v3) · [60 MHz SPI example](examples/spi_a5_60.v3) · [Integration tests](test/test_v32.py) · [Full-duplex host scheduling](docs/duplex.md)
+[Architecture and registers](v32.md) · [Fractional divider example](../../examples/v32_fraction.v3) · [60 MHz SPI example](../../examples/spi_a5_60.v3) · [Integration tests](../../test/test_v32.py) · [Full-duplex host scheduling](duplex.md)
 
 The default ASIC build combines compact guards and SRAM with the original digital 10BASE-T accelerator. V3.2 adds fractional PIO timing, a frame detector and a programmable 32-bit serial CRC monitor. The independent Manchester codec and line streamer are enabled beside Ethernet. SPI command 0A returns 32 hex. Use compiler target `v32_eth60`.
 
-The [V3.2 GDS and timing report](docs/v32_physical.md) compares both 60 MHz layouts. The defaults target GitHub’s LibreLane 3.1.0 build. Use the documented overrides for local 3.1.0.dev4 runs. This development build is based on upstream 4d7fec6. Physical results and FPGA counts for the earlier revisions below belong to those revisions only.
+The [V3.2 GDS and timing report](v32_physical.md) compares both 60 MHz layouts. The defaults target GitHub’s LibreLane 3.1.0 build. Use the documented overrides for local 3.1.0.dev4 runs. This development build is based on upstream 4d7fec6. Physical results and FPGA counts for the earlier revisions below belong to those revisions only.
 
 ## Original project overview
 

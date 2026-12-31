@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Load a compiled image over the ESP32 bridge.
 
-    python runtime/run_image.py out/spi_a5.image.json --port COM18 --lab path/to/proto_lab/lab --push 1:A5,71 --read 1
+    python runtime/run_image.py out/spi_a5.image.json --port COM18 --push 1:A5,71 --read 1
     ... --dry-run            print the SPI transactions, no hardware
     ... --bytes 0:68656C6C6F data for a packet, in the order in which it is sent
 """
@@ -16,6 +16,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, ".."), os.path.join(HERE, "..", "tools")]      # v3c is beside runtime/, or in tools/
 import loader                                                # noqa: E402
 from v3c.pack import intact                                  # noqa: E402
+
+
+def bridge_folder():
+    """bridge.py is in fpga/tools of the chip repository, or in the protocol lab beside the compiler."""
+    here = os.path.join(HERE, "..", "fpga", "tools")
+    return here if os.path.exists(os.path.join(here, "bridge.py")) else os.path.join(HERE, "..", "..", "fpga", "proto_lab", "lab")
 
 
 class DryChip:
@@ -61,7 +67,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image")
     ap.add_argument("--port")
-    ap.add_argument("--lab", default=os.path.join(HERE, "..", "..", "fpga", "proto_lab", "lab"), help="folder with bridge.py")
+    ap.add_argument("--lab", default=bridge_folder(), help="folder with bridge.py")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--push", action="append", default=[], metavar="QUEUE:HEX,HEX", help="words to send before the start")
     ap.add_argument("--bytes", action="append", default=[], metavar="QUEUE:HEX", help="the same as bytes: two in a word, the first one low")

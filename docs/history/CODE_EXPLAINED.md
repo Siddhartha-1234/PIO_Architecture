@@ -1,8 +1,8 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+> **Old version.** This page describes version 1 of 16 December 2026. The instructions are still the same, most of the code is not. For the chip in this repository start at the [README](../../README.md).
 
 # The PIO-Style Engine: Every File and Every Block Explained
 
-> **This document describes engine v1** (git tag `v1`, 50 MHz, 32 shared instructions). Version 2 keeps all of it and adds
+> **This document describes engine v1** (commit `799d5c8`, 50 MHz, 32 shared instructions). Version 2 keeps all of it and adds
 > private 64-word programs, 8-word queues, time limits, errors, reset, pin-change waits, the fast read command and the line unit
 > (`pio_line.v`: bit timer, NRZI, stuffing, CRC). For v2 read `info.md` and the comments at the top of `pio_sm.v`,
 > `pio_line.v` and `spi_host.v`.

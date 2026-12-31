@@ -1,3 +1,5 @@
+> Working note for the authors of the Verilog blocks (22 December 2026).
+
 # V3.1 build contract (interfaces between the blocks)
 
 Spec: `docs/v31_architecture.md`. V3 stays the behaviour when nothing new is configured. Verilog-2005 as in `src/`, Icarus + Yosys, Verilator -Wall clean, async reset

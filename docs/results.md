@@ -1,4 +1,6 @@
-# Experiment evidence
+# First tests of the shared packet sender (29 December 2026)
+
+These are the numbers of the design study, before the guards moved into SRAM. The current results are in [verification](verification.md), [layout](shared_layout.md) and [board tests](board_results.md).
 
 ## Digital tests
 
@@ -6,7 +8,7 @@
 |---|---|
 | Icarus with IHP functional SRAM models, 60 MHz | 18/18 focused tests passed, including guard slot 63 on both machines, fractional timing, CRC, loader, memory and shared TX. |
 | Mapped functional simulation | 18/18 on the IHP synthesized netlist including compilation and SPI readback at slot 63. No routed delays. |
-| Original experiment regression at 74374c7 | 128 exercised passes out of 138 named cases. Six old 48 MHz compiler cases returned early. Four others require absent sequencer, validation buffer, pulse or extra timer/shifter hardware. The later compiler change adds a separate guard test. |
+| Regression of the study at commit 74374c7 | 128 exercised passes out of 138 named cases. Six old 48 MHz compiler cases returned early. Four others require absent sequencer, validation buffer, pulse or extra timer/shifter hardware. The later compiler change adds a separate guard test. |
 | Independent CRC polynomial checks | 256/256 across widths 1–32, four lengths and two outcomes. |
 | Compiler | Compiler suite passed. The shared60 target checks the clock, features and guard capacity. |
 | Ethernet TX | Minimum frame plus 1,514-byte body with timed quad SPI refills at 60 MHz passed sample comparison. The Python reference computes FCS with zlib. |
@@ -24,7 +26,7 @@ The same local 60 MHz IHP synthesis configuration produced the following standar
 | Original V3.2 | 541,073 | 4,864 |
 | Shared path | 645,045 | 6,578 |
 
-The net increase is **19.2%**. The extra 112 guard halves add 1,792 stored bits plus selection logic, outweighing the removal of the dedicated block. The experiment synthesized with zero unmapped cells. See the [baseline](synthesis/baseline.rpt) and [experimental](synthesis/shared.rpt) reports. Routed utilization, timing and DRC must be measured separately. This is the version with guards in flip-flops. See below for the one with guards in SRAM.
+The net increase is **19.2%**. The extra 112 guard halves add 1,792 stored bits plus selection logic, outweighing the removal of the dedicated block. The shared path design synthesized with zero unmapped cells. See the reports of the [baseline](synthesis/baseline.rpt) and the [new design](synthesis/shared.rpt). Routed utilization, timing and DRC must be measured separately. This is the version with guards in flip-flops. See below for the one with guards in SRAM.
 
 ## Guards in SRAM (follow-up)
 

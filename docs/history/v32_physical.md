@@ -1,10 +1,10 @@
-> Historical reference from the upstream project. For this experiment use the [shared transmitter guide](shared.md) and [current results](results.md).
+> **Old version.** This page describes V3.2 (branch `experiment/v3.2`), the version before the submitted chip. For the chip in this repository start at the [README](../../README.md).
 
 # V3.2 GDS and timing at 60 MHz
 
 ## Choose the settings for the build environment
 
-[The default configuration](../src/config.json) matches [the passing GitHub build at f6511b0](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52311648744). Its GDS, precheck, gate tests and viewer jobs passed. It ran LibreLane 3.1.0 with IHP Ciel revision `e73adb4045731ddec21634146d536380057f6a26`. The [cfd82ec GitHub run](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52344362116) used the same RTL, workflow, clock and PDK. Comparing the resolved configurations showed two differences, both in post-global-route repair.
+[The default configuration](../../src/config.json) matches [the passing GitHub build at f6511b0](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52311648744). Its GDS, precheck, gate tests and viewer jobs passed. It ran LibreLane 3.1.0 with IHP Ciel revision `e73adb4045731ddec21634146d536380057f6a26`. The [cfd82ec GitHub run](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52344362116) used the same RTL, workflow, clock and PDK. Comparing the resolved configurations showed two differences, both in post-global-route repair.
 
 | Build | First repair | Hold target | Setup slack | Hold slack | Routing errors |
 |---|---|---:|---:|---:|---:|
@@ -43,7 +43,7 @@ The worst setup path goes from SM0 `to_cnt[4]` to `q_ext[5]`. The worst hold pat
 
 ## Reproduce and verify the local dev4 run
 
-Use the repository's [GDS workflow](../.github/workflows/gds.yaml) for a clean build. The local run used LibreLane 3.1.0.dev4, Tiny Tapeout tools `0922544e6c7f6126047c3fba720b0437fa32a1b8` in `tt/` and Ciel IHP revision `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008`. With that specific local toolchain installed, run the following from the repository root. The two command-line overrides apply only to this run. Keep the repository defaults for GitHub.
+Use the repository's [GDS workflow](../../.github/workflows/gds.yaml) for a clean build. The local run used LibreLane 3.1.0.dev4, Tiny Tapeout tools `0922544e6c7f6126047c3fba720b0437fa32a1b8` in `tt/` and Ciel IHP revision `89d42ee6d2fd9b50b86a1aada6fee6673c3e6008`. With that specific local toolchain installed, run the following from the repository root. The two command-line overrides apply only to this run. Keep the repository defaults for GitHub.
 
 ```bash
 export PDK=ihp-sg13cmos5l LIBRELANE_TAG=3.1.0.dev4

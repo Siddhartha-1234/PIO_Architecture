@@ -1,4 +1,4 @@
-"""Load the shared40 Basys 3 build into volatile memory via Windows FTDI D2XX."""
+"""Load shared60.bit (default) or shared40.bit into the volatile memory of a Basys 3 via Windows FTDI D2XX."""
 import argparse
 import ctypes as c
 from pathlib import Path
@@ -6,12 +6,13 @@ import time
 
 
 # Adapted from Digital_classifier/scripts/basys3_sram.py
-def payload():
+def payload(image):
     import hashlib
-    path = Path(__file__).resolve().parents[1] / "prebuilt" / "shared40.bit"
+    path = Path(__file__).resolve().parents[1] / "prebuilt" / (image + ".bit")
     raw = path.read_bytes()
-    print("Shared-path test, 40 MHz")
-    if hashlib.sha256(raw).hexdigest() != path.with_name("SHA256SUMS").read_text().split()[0]:
+    print(f"{path.name}, {image[-2:]} MHz")
+    sums = dict(reversed(line.split()) for line in path.with_name("SHA256SUMS").read_text().splitlines())
+    if hashlib.sha256(raw).hexdigest() != sums[path.name]:
         raise ValueError("Image checksum mismatch")
     pos = 13
     for key in b"abcd":
@@ -19,7 +20,7 @@ def payload():
             raise ValueError("Bad .bit header")
         size = int.from_bytes(raw[pos+1:pos+3], "big")
         pos += 3
-        if key == ord("b") and raw[pos:pos+size] != b"xc7a35tcpg236-1\0":
+        if key == ord("b") and not raw[pos:pos+size].removeprefix(b"xc").startswith(b"7a35tcpg236"):
             raise ValueError("Wrong part")
         pos += size
     data = raw[pos+5:]
@@ -103,13 +104,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["list", "detect", "load", "verify"])
     parser.add_argument("serial", nargs="?", help="Basys 3 USB serial without channel suffix")
+    parser.add_argument("--image", choices=["shared60", "shared40"], default="shared60")
     args = parser.parse_args()
     if args.mode == "list":
         from serial.tools import list_ports
         for p in list_ports.comports():
             print(p.device, p.description, p.hwid)
         raise SystemExit()
-    image = payload() if args.mode in ("verify", "load") else None
+    image = payload(args.image) if args.mode in ("verify", "load") else None
     if args.mode == "verify":
         print("Verified bitstream header, part and SHA256")
         raise SystemExit()
@@ -120,6 +122,6 @@ if __name__ == "__main__":
         tap.identify()
         if image:
             tap.load(image)
-            print(f"Loaded shared40.bit into SRAM")
+            print(f"Loaded {args.image}.bit into SRAM")
     finally:
         tap.call("Close")

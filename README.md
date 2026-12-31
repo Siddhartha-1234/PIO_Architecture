@@ -1,45 +1,166 @@
-# PIO shared-path experiment
+# A programmable chip for serial protocols
 
-This independent variant of [V3.2 at ea49311](https://github.com/Siddhartha-1234/PIO_Architecture/tree/ea49311) asks whether two programmable machines and one configurable Manchester and CRC path can replace the transmit demonstration in the dedicated Ethernet unit. Start with the [Basys 3 and ESP32 lab](fpga/README.md), [results](docs/results.md), [layout at 60 MHz](docs/shared_layout.md) and [manual ASIC trial](docs/gds_trial.md).
+**This chip has no UART, SPI or I2C block. You load a small program over SPI, and the chip speaks that protocol.** A new protocol is a new text file, not new
+silicon. It is made for the Jane Street protocol emulator competition: Tiny Tapeout, IHP CMOS5L, 8x4 tiles, 60 MHz.
 
-| Resource | Original V3.2 | Experiment |
+It works like the PIO blocks of the RP2040: two small processors ("state machines") move pins with exact timing. What PIO does not have:
+
+- **Guards.** Every instruction can wait for a combination of hardware events, such as "clock edge **and** select is low". It can give up after a time and report an error. A PIO
+  program waits for one thing at a time, in an extra instruction, and without a time limit.
+- **The hard parts of real buses in hardware, but with free settings**: a bit clock that follows the sender, NRZI, bit stuffing, and a CRC with any polynomial up to 16 bits in
+  each state machine (up to 32 bits in the packet sender).
+- **Timers and shifters that work without a program**, with a direct path from one state machine to the other.
+
+| | State on 31 December 2026 |
+|---|---|
+| FPGA board, 60 MHz | [45 of 45 test cards pass, with 28 different protocols](docs/board_results.md) |
+| Layout, precheck, gate-level tests | [all pass on GitHub](https://github.com/Siddhartha-1234/PIO_Architecture/actions/runs/52681283599) (commit `dd82e08`, the Verilog has not changed since) |
+| Tests through the pins of the chip | [154 of 154 pass](docs/verification.md) in simulation |
+| Silicon | none yet |
+
+## Protocols nobody planned for
+
+These three were chosen after the hardware blocks they use were finished. **Not one line of Verilog was changed for them.**
+
+| Protocol | How it was done | Tested |
 |---|---|---|
-| Program store per machine | 64 × 16 SRAM | Same |
-| Optional upper 16 bits | Addresses 0–7, in flip-flops | Addresses 0–63, in a second 64 × 16 SRAM |
-| Guard table | 8 rows | Same 8 rows, including unconditional row 0 |
-| Timing | 60 MHz and two fractional dividers | Same ASIC setting, separate 40 MHz board profile |
-| Ethernet | Dedicated TX and RX | Software sets prefix, length, fill and FCS on a reusable transmitter. No Ethernet RX or link pulses. |
+| SSI position encoder | [eight lines of text](examples/ssi_encoder.v3), no program at all. [The whole trial](docs/heldout/README.md), with the mistake it found | simulation |
+| TLC5947, a driver for 24 LEDs | [a program of 13 instructions](examples/tlc5947.v3), written from the data sheet | FPGA board, without the LED driver itself |
+| DHT22 humidity sensor | [one program](examples/dht22.v3), written with nothing but the language guide. The second attempt worked | simulation |
+
+An example of a guard. This is a complete receiver for a clock, a data and a select line, up to 6 MHz, in **one instruction**
+([sync_receive.v3](examples/sync_receive.v3)):
 
 ```text
-Host SPI ──┬─► program SRAM + guard extensions ─► SM0 and SM1 ─► pins
-           ├─► configurable timers, shifters, events and FIFO routing
-           └─► TX FIFO ─► prefix / data / fill ─► Manchester ─► pins
-                              └─► shared CRC ─► trailer ─┘
+edge tick CLK rise
+edge select SEL both
+guard 1 event=tick,!select.level        # a rising clock edge, and SEL is low
+
+program sm0 in=DATA in_shift=left autopush=16
+    in pins 1 guard=1                   # take one bit, each time the guard is true
+.end
 ```
 
-The 10 Mbit/s result is a digital waveform test. Change the settings to send a different frame with CRC-8. Then replace the PIO program to drive a 24-channel TLC5947 without a peripheral-specific RTL change. All three run on the same build. See [registers and instruction layout](docs/shared.md).
+## Which protocols work
+
+"Board" means that our test program passes on the FPGA at 60 MHz, with an ESP32 as the other device. "Example" is a text for the compiler in this repository. "To the pins" means
+that a test here compiles this text, loads it into the simulated chip and checks the signals.
+
+| Protocol | Board | Example | Tested from the text to the pins |
+|---|---|---|---|
+| UART, both directions | yes | [uart](examples/uart.v3), [uart_loop](examples/uart_loop.v3) (no program) | yes |
+| SPI controller, modes 0-3 | yes | [spi_controller](examples/spi_controller.v3), [..._cpha1](examples/spi_controller_cpha1.v3), [spi_a5](examples/spi_a5.v3) (no program) | yes |
+| SPI target, modes 0-3 | yes | [spi_target](examples/spi_target.v3), [..._cpha1](examples/spi_target_cpha1.v3) | yes |
+| I2C controller, 100 and 400 kHz | yes | [i2c](examples/i2c.v3) | yes |
+| USB low-speed device (mouse) | yes, the ESP32 plays the PC | not yet | no |
+| CAN 2.0A node | yes | [can](examples/can.v3) | only a Python version of the program |
+| JTAG, SWD, PS/2 | yes | [jtag](examples/jtag.v3), [swd](examples/swd.v3), [ps2](examples/ps2.v3) | only Python versions of the programs |
+| 1-Wire | yes | [onewire](examples/onewire.v3) | no |
+| WS2812 LEDs | yes | [ws2812](examples/ws2812.v3) | yes |
+| 10 Mbit/s Ethernet frame, **send only** | yes, logic signals only | [ethernet](examples/ethernet.v3), one statement | yes |
+| Our own packet with CRC-8 | yes | [packet_crc8](examples/packet_crc8.v3), one statement | yes |
+| HDLC, I3C, I2S, PDM, SENT, DALI, BiSS C, infrared and more | yes | no | no |
+
+[All 28 protocols, and what each test does and does not show](docs/board_results.md)
+
+## Try it in ten minutes
+
+On Linux or WSL. The first part needs only Python 3.10 or later and takes a few seconds. It also runs in Windows PowerShell: first `$env:PYTHONPATH="tools"`, then the same
+commands with `py` in place of `python3`.
+
+```bash
+git clone https://github.com/Siddhartha-1234/PIO_Architecture && cd PIO_Architecture
+
+# 1. Compile a protocol, and look at the program words and settings
+PYTHONPATH=tools python3 -m v3c examples/uart.v3 -o captures
+
+# 2. See every SPI byte that loads it into the chip and sends 55 and A5
+python3 runtime/run_image.py captures/uart.image.json --dry-run --push 0:55,A5
+
+# 3. Give the compiler 148 wrong descriptions. It must refuse all of them
+python3 tools/test_v3c.py
+```
+
+The second part runs compiled examples on the Verilog of the chip. It needs Icarus Verilog and make (`sudo apt install iverilog make python3-venv`).
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r test/requirements.txt
+cd test
+make -B COCOTB_TEST_MODULES=test_examples && python -m cocotb_tools.check_results results.xml
+```
+
+This takes about one minute. The whole suite is the same command without `COCOTB_TEST_MODULES=...` and takes about 25 minutes. More: [test/README.md](test/README.md).
+
+**On an FPGA board**: a Basys 3, an ESP32, five wires and [the bitstream that passed our tests](fpga/prebuilt). [Board guide](fpga/README.md).
 
 ## Write your own protocol
 
-One text file per protocol, compiled for this chip with `python -m v3c FILE.v3 --target shared60` (in `tools/`). The guide is `docs/v3c.md`, programs for UART, SPI, I2C,
-CAN, SWD, JTAG, 1-Wire, PS/2, WS2812, DHT22, TLC5947 and for sending Ethernet frames are in `examples/`.
+This is a complete program. It sends 16 bits with a clock:
 
-## Reproduce in Linux
+```text
+target shared60
+pin DATA 8 out
+pin CLK 9 out
 
-Install Python 3.11+, make, Icarus Verilog and its VPI utilities. Run from the repository root.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r test/requirements.txt
-python tools/test_v3c.py
-python test/unit_frame/run_crc.py
-(cd test && make -B && python -m cocotb_tools.check_results results.xml)
-for f in 40 60; do
-  (cd fpga/sim && BOARD_MHZ=$f SAVE_WAVES="$PWD/../../captures/sim$f" make -B && python -m cocotb_tools.check_results results.xml) || exit 1
-done
+program sm0 tick=500ns out=DATA side=CLK out_shift=left
+start:
+    pull side 0             # wait for a word from the host
+    set x 15 side 0
+bit:
+    out pins 1 side 0       # next bit, highest first, clock low
+    jmp x-- bit side 1      # clock high. 16 times
+.end
 ```
 
-For a shorter run set `COCOTB_TEST_MODULES=test_shared,test_sram,test_v32` on the test make command. With the IHP PDK installed, export PDK_ROOT and add `SRAM=yes` for the functional foundry models. Review skipped and early-return cases in the log alongside the XML.
+You write times and rates (`500ns`, `115200baud`), the compiler works out the clock counts. It refuses what the chip cannot do and says why. Start with the
+[language guide](docs/v3c.md). [Instruction set](docs/isa.md), [registers and SPI commands](docs/info.md).
 
-The FPGA setup adapts [Siddhartha's board project](https://github.com/Siddhartha-1234/FPGA_PIO_archichecture/tree/6592ae2). Older documents retained here describe upstream builds. Use this README and the linked experiment guides for the actual pinout, capabilities and results. The GDS workflow requires a manual start. No change to the original project is needed to try this experiment.
+## What is inside
+
+```text
+                      +-----------------------------------------------+
+ host --SPI--> loader |  SM0: 64 instructions + guards (2 SRAMs)      |--> pins 0-7    in and out
+                      |  SM1: 64 instructions + guards (2 SRAMs)      |--> pins 8-14   out
+   queues, 8 x 16 bit |  each: X, Y, shift registers, bit clock,      |<-- pins 15-19  in
+   in each direction  |        NRZI, bit stuffing, CRC-16             |
+                      +-----------------------------------------------+
+                      |  Works without a program:                     |
+                      |  2 timers, 2 shifters, 4 logic tables,        |
+                      |  2 comparators, 2 counters, deadline,         |
+                      |  queue route SM0 <-> SM1, packet sender       |
+                      |  (prefix, data, CRC-32, Manchester)           |
+                      +-----------------------------------------------+
+                         events from all of these start the guards
+```
+
+- **Memory:** four IHP SRAMs of 64 x 16 bits. The chip loses its program when it is switched off.
+- **Host:** any SPI controller, such as the RP2350 of the demo board. [All commands, and two examples byte for byte](docs/info.md).
+- **Layout:** 44,752 cells, 61.6 % of the area. No setup, hold, wiring or LVS errors. Reserve at 60 MHz: 1.41 ns setup (slow corner), 0.065 ns hold (fast corner).
+  33 signals are slower than their recommended limit, and 3 loads are too high. [Why, and why we accept it](docs/shared_layout.md).
+
+## What it cannot do
+
+- **No Ethernet receiver**, and no link pulses. The chip only sends frames. An older version could receive, but does not have guards on every instruction (branch `v3.1-sram-reg`).
+- **No real device was connected in these tests.** The other side is always our own ESP32 program or our own model. If we misunderstood a protocol, both sides have the same mistake.
+- The FPGA has its own memory blocks. The IHP SRAMs are checked in simulation and in the layout only.
+- A state machine has 64 instructions, two 16-bit registers and no data memory. Protocols with large tables or long packets need the host.
+- Most compiled examples ran in simulation only. The programs that passed on the board come from our test software.
+  For UART, SPI, I2C, 1-Wire, PS/2, JTAG and SWD we compared the two: [details](docs/verification.md#the-compiler).
+
+[Everything that is weak in our testing](docs/verification.md#what-is-weak)
+
+## Where to find things
+
+| Folder | Content |
+|---|---|
+| [src/](src) | the Verilog. `pio_sm.v` is a state machine, `guard_unit.v` the guards, `spi_host.v` the commands |
+| [examples/](examples), [tools/v3c/](tools/v3c), [runtime/](runtime) | protocol texts, compiler, loader |
+| [test/](test), [formal/](formal) | tests and formal proofs |
+| [fpga/](fpga) | board guide, bitstream, ESP32 sketch |
+| [docs/](docs) | [datasheet](docs/info.md), [instructions](docs/isa.md), [compiler](docs/v3c.md), [blocks without a program](docs/v3.md), [guards and counters](docs/v31.md), [packet sender](docs/shared.md), [verification](docs/verification.md), [layout](docs/shared_layout.md), [how to build the GDS](docs/gds.md), [older versions](docs/history/README.md) |
+
+## Team
+
+Siddhartha Agarwal and Dhruv Bhavsar, IIT Gandhinagar. We used AI tools for a large part of the work: [what they did, and how it was checked](docs/verification.md#use-of-ai).
+Licence: [Apache 2.0](LICENSE).

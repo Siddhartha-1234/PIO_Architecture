@@ -1,6 +1,7 @@
 #!/bin/bash
 # lint and both clock rates; ends with an error if a check fails
-source ~/ttsetup/env.sh; cd "$(dirname "$0")/../.."
+[ ! -f ~/ttsetup/env.sh ] || source ~/ttsetup/env.sh      # our own tool paths
+cd "$(dirname "$0")/../.."
 T=$(mktemp -d); trap 'rm -rf $T' EXIT; rc=0
 for t in pulse_rx pulse_tx; do verilator --lint-only -Wall -Wno-SYMRSVDWORD src/$t.v || rc=1; done
 for m in 48 60; do
