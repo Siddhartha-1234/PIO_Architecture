@@ -4,7 +4,9 @@
 const $ = id => document.getElementById(id), GIT = "https://github.com/Siddhartha-1234/PIO_Architecture/blob/main/";
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const M = window.MAP, names = Object.keys(M.blocks);
-M.blocks.host.color = "#6f7a8c";
+const INK = "#fff6fb", BACK = [42, 10, 53], LIT = "#ffcb1f", REAL = "#ff7aa2";   // the colours of the page, as in style.css
+for (const [b, c] of Object.entries({ sm0: "#5f9dff", sm1: "#2fd0c8", line: "#a98bff", queues: "#e0c84f", memory: "#9fb0cc", guards: "#ff4f93", packet: "#ff7a3d", timers: "#45c46b", shifters: "#a5e283",
+  tables: "#35cdf0", events: "#ff9cc0", route: "#cfa577", counters: "#ffb347", compare: "#dd5f8f", stream: "#d49bff", pins: "#efe4f5", host: "#9a8cb5" })) M.blocks[b].color = c;
 
 function numbers(text) {                                     // base64 of numbers in groups of 7 bits
   const s = atob(text), out = [];
@@ -31,7 +33,7 @@ for (const b of names) {
   for (let i = 0; i < v.length; i += 4) regs.push([v[i] * M.site, M.rows[v[i + 1]] * M.row, v[i + 2] * M.site, M.row, names[v[i + 3]]]); }
 for (const r of M.ram) regs.push([...r, "memory"]);
 
-const tint = (c, a) => "#" + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(c.slice(i, i + 2), 16)) * a).toString(16).padStart(2, "0")).join("");
+const tint = (c, a) => "#" + [1, 3, 5].map(i => Math.round(BACK[(i - 1) / 2] + (parseInt(c.slice(i, i + 2), 16) - BACK[(i - 1) / 2]) * a).toString(16).padStart(2, "0")).join("");
 let view = [0, 0, ...M.size], goal = view, chosen = null;    // the visible part of the chip, in um
 
 function fit(canvas) {
@@ -45,13 +47,13 @@ function fit(canvas) {
 function drawCells() {
   const [c, w] = fit($("cells")), k = w / view[2];
   for (const b of names) {
-    c.fillStyle = tint(M.blocks[b].color, chosen === b ? .5 : chosen ? .13 : .27);
+    c.fillStyle = tint(M.blocks[b].color, chosen === b ? .62 : chosen ? .18 : .5);
     for (const [x, y, dx, dy] of cells[b]) {
       const px = (x - view[0]) * k, py = (y - view[1]) * k;
       if (px < w && py < w && px + dx * k > 0 && py + dy * k > 0) c.fillRect(px, py, Math.max(dx * k, .6), dy * k * .92);
     }
   }
-  c.fillStyle = tint(M.blocks.memory.color, chosen === "memory" ? .5 : chosen ? .13 : .27);
+  c.fillStyle = tint(M.blocks.memory.color, chosen === "memory" ? .62 : chosen ? .18 : .5);
   for (const [x, y, dx, dy] of M.ram) c.fillRect((x - view[0]) * k, (y - view[1]) * k, dx * k, dy * k);
   for (const l of $("labels").children) {
     const at = M.blocks[l.dataset.b].at;
@@ -110,7 +112,7 @@ function choose(b, quiet) {
 }
 
 // ---- a recording
-let R = null, at = 0, playing = false, last = 0, part = 0;
+let R = null, at = 0, playing = false, last = 0, part = 0, seen = false, resume = !calm;   // seen: the player is on the screen
 
 function prepare(r) {
   if (r.ready) return;
@@ -152,7 +154,7 @@ function show(r) {
   $("speed").value = Math.round(Math.log(r.speed / 2) / Math.log(20000 / 2) * 100);
   $("about").replaceChildren(document.createTextNode(r.text + " "), foot(r));
   chosen ? side() : choose(null, true);
-  play(!calm);
+  if (seen) play(!calm); else resume = !calm;
   draw(true);
 }
 
@@ -192,6 +194,7 @@ function frame(t) {
 }
 
 function go(k) {
+  resume = false;
   play(false);
   at = Math.max(0, Math.min(R.clocks - 1, k));
   heat.fill(0);
@@ -210,9 +213,9 @@ function draw() {
   drawFlash(); drawWave(); drawSide();
   $("seek").value = at;
   $("where").textContent = `${(at * R.ns / 1000).toFixed(2)} µs, clock ${at.toLocaleString("en")}`;
-  const seen = new Set();
-  for (let i = 0; i < regs.length; i++) if (heat[i] > .25) seen.add(regs[i][4]);
-  for (const l of $("labels").children) l.classList.toggle("on", seen.has(l.dataset.b));
+  const now = new Set();
+  for (let i = 0; i < regs.length; i++) if (heat[i] > .25) now.add(regs[i][4]);
+  for (const l of $("labels").children) l.classList.toggle("on", now.has(l.dataset.b));
 }
 
 // ---- the signals
@@ -220,12 +223,14 @@ function drawWave() {
   const board = R.board ? R.board.lanes : [], rows = R.lanes.length + board.length + Object.keys(R.sm).length + (R.marks.length ? 1 : 0), tall = 34;
   $("wave").style.height = rows * tall + 6 + "px";
   const [c, w, h] = fit($("wave")), span = R.span || 96, left = 96, k = (w - left) / span, start = at - span * .45, X = t => left + (t - start) * k;
-  const mono = "11px Martian, Consolas, monospace", read = "14px Reader, sans-serif", ink = "#17213d";
+  const mono = "11px Martian, Consolas, monospace", read = "14px Reader, sans-serif", ink = INK;
   c.textBaseline = "middle";
-  c.fillStyle = "#ffe27a";
+  c.fillStyle = LIT;
+  c.globalAlpha = .38;
   c.fillRect(X(at), 0, Math.max(k, 2), h);
+  c.globalAlpha = 1;
   let y = 0;
-  const label = (text, real) => { c.clearRect(0, y, left - 6, tall); c.fillStyle = real ? "#c2185b" : ink; c.font = mono; c.fillText(text, 0, y + tall / 2); };
+  const label = (text, real) => { c.clearRect(0, y, left - 6, tall); c.fillStyle = real ? REAL : ink; c.font = mono; c.fillText(text, 0, y + tall / 2); };
   const boxes = (list, fill) => {                            // [from, to, text]
     c.font = read;
     for (const [a, b, text, on] of list) {
@@ -241,7 +246,7 @@ function drawWave() {
   };
   for (const l of [...R.lanes, ...board]) {
     const real = board.includes(l), first = l.wave[0][0], end = l.end || R.clocks;
-    c.strokeStyle = real ? "#c2185b" : ink; c.lineWidth = 1.6; c.beginPath();
+    c.strokeStyle = real ? REAL : ink; c.lineWidth = 1.6; c.beginPath();
     let i = Math.max(0, l.wave.indexOf(value(l.wave, Math.max(0, start))));
     const Y = v => y + (v ? 8 : tall - 8);
     c.moveTo(Math.max(X(first), left), Y(l.wave[i][1]));
@@ -249,7 +254,7 @@ function drawWave() {
     if (X(end) > left && X(first) < w) { c.lineTo(Math.min(w, X(end)), Y(l.wave[i - 1][1])); c.stroke(); }
     label(real ? l.name + " board" : l.name, real); y += tall;
   }
-  if (R.marks.length) { boxes(R.marks, () => "#e9edf5"); label("meaning"); y += tall; }
+  if (R.marks.length) { boxes(R.marks, () => "#563066"); label("meaning"); y += tall; }
   for (const [s, m] of Object.entries(R.sm)) {
     const out = [];
     let i = Math.max(0, m.pc.indexOf(value(m.pc, Math.max(0, start))));
@@ -258,7 +263,7 @@ function drawWave() {
       out.push([a, b, short(m, m.pc[i][1])]);
     }
     const colour = M.blocks["sm" + s].color;
-    boxes(out, () => tint(colour, .3));
+    boxes(out, () => tint(colour, .45));
     label("SM" + s); y += tall;
   }
 }
@@ -377,7 +382,7 @@ $("step").onclick = () => go(at + 1);
 $("next").onclick = nextInstruction;
 $("seek").oninput = e => go(+e.target.value);
 addEventListener("keydown", e => {
-  if (e.target.matches("input, pre") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!seen || e.target.matches("input, pre") || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "ArrowRight") go(at + 1); else if (e.key === "ArrowLeft") go(at - 1); else if (e.key === "Escape" && chosen) choose(null); else return;
   e.preventDefault();
 });
@@ -385,17 +390,23 @@ new ResizeObserver(() => { drawCells(); draw(); }).observe($("map"));
 
 // ---- the texts below the player
 for (const [name, how, file] of window.TEXT.protocols) {
-  const d = document.createElement("div"), s = document.createElement("strong"), t = document.createElement("span"), a = document.createElement("a");
-  a.href = GIT + "examples/" + file + ".v3"; a.textContent = name; s.append(a); t.textContent = how; d.append(s, t); $("list").append(d);
+  const s = document.createElement("strong"), t = document.createElement("span"), a = document.createElement("a");
+  a.href = GIT + "examples/" + file + ".v3"; s.textContent = name; t.textContent = how; a.append(s, t); $("list").append(a);
 }
 for (const [n, what, link] of window.TEXT.numbers) {
-  const r = $("numbers").insertRow(), a = document.createElement("a");
-  r.insertCell().textContent = n; r.insertCell().textContent = what; a.href = GIT + link[1]; a.textContent = link[0]; r.insertCell().append(a);
+  const d = document.createElement("div"), k = document.createElement("dt"), v = document.createElement("dd"), a = document.createElement("a");
+  k.textContent = n; a.href = GIT + link[1]; a.textContent = link[0]; v.append(what + " ", a); d.append(k, v); $("numbers").append(d);
 }
 for (const text of window.TEXT.limits) { const l = document.createElement("li"); l.textContent = text; $("limitlist").append(l); }
 
 const ask = new URLSearchParams(location.hash.slice(1)), wanted = ask.get("play");
 load(wanted in window.TEXT.recordings ? wanted : Object.keys(window.TEXT.recordings)[0]);
 if (ask.get("part") in M.blocks) choose(ask.get("part"), true);
-if (ask.has("at")) addEventListener("load", () => setTimeout(() => go(+ask.get("at")), 50));
+if (ask.has("at")) { resume = false; addEventListener("load", () => setTimeout(() => go(+ask.get("at")), 50)); }
+if (ask.has("play") || ask.has("part")) addEventListener("load", () => $("player").scrollIntoView({ behavior: "instant" }));
+new IntersectionObserver(([e]) => {
+  if (e.isIntersecting === seen) return;
+  seen = e.isIntersecting;
+  if (seen) { if (resume && R) play(true); } else { resume = playing; play(false); }
+}, { rootMargin: "-25% 0px -25% 0px" }).observe($("map"));
 document.fonts && document.fonts.ready.then(() => draw());

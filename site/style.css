@@ -3,93 +3,168 @@
 @font-face { font-family: Reader; src: url(fonts/reader-400.woff) format("woff"); font-weight: 400; font-display: swap }
 @font-face { font-family: Reader; src: url(fonts/reader-700.woff) format("woff"); font-weight: 700; font-display: swap }
 :root {
-  --ink: #17213d; --soft: #56617c; --wash: #e9edf5; --edge: #cbd3e3; --white: #fff; --lit: #ffe27a; --block: #17213d;
+  --plum: #2a0a35; --plum2: #3c174a; --plum3: #563066; --sun: #ffcb1f; --pink: #ff5f8f; --haze: #d9c9f2; --paper: #fff6fb;
+  --fg: var(--plum); --bg: var(--sun); --soft: #d5bfdf; --gap: clamp(1rem, 4vw, 4rem); --hud: 13rem;
   --mono: Martian, Consolas, Menlo, monospace; --read: Reader, "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box }
-html { scroll-behavior: smooth }
-body { margin: 0; background: var(--white); color: var(--ink); font: 400 1.0625rem/1.5 var(--read) }
+html { scroll-behavior: smooth; background: var(--plum) }
+body { margin: 0; color: var(--plum); font: 400 1.125rem/1.5 var(--read); overflow-x: clip }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .18em }
-a:hover { text-decoration-thickness: 2px }
-:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px }
-.skip { position: absolute; left: -99rem }
-.skip:focus { left: 1rem; top: 1rem; background: var(--white); padding: .5rem 1rem; z-index: 9 }
-header, main > section { width: min(100% - 2.5rem, 100rem); margin-inline: auto }
-header { display: flex; justify-content: space-between; align-items: baseline; gap: 2rem; flex-wrap: wrap; padding: 1.1rem 0 .2rem }
-.name { font: 600 1.05rem/1 var(--mono); text-decoration: none; letter-spacing: -.03em }
-nav { display: flex; gap: 1.5rem; flex-wrap: wrap }
-h1 { font: 600 clamp(1.25rem, 2.1vw, 1.95rem)/1.28 var(--mono); letter-spacing: -.055em; margin: .9rem 0 .5rem; max-width: 46ch; text-wrap: balance }
-.intro p { margin: 0 0 1rem; max-width: 74ch; color: var(--soft) }
-h2 { font: 600 1.35rem/1.3 var(--mono); letter-spacing: -.05em; margin: 0 0 .7rem }
+a:hover { text-decoration-thickness: 3px }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px }
+[hidden] { display: none !important }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.skip { position: fixed; left: -99rem; z-index: 20 }
+.skip:focus { left: 1rem; top: 1rem; background: var(--paper); color: var(--plum); padding: .5rem 1rem }
+h1, h2 { font-family: var(--mono); font-weight: 600; letter-spacing: -.065em; text-wrap: balance; margin: 0 }
 
-.tabs { display: flex; flex-wrap: wrap; gap: .35rem }
-button { font: 400 .98rem/1.2 var(--read); color: var(--ink); background: var(--wash); border: 0; border-radius: 4px; padding: .5rem .8rem; cursor: pointer }
-button:hover { background: var(--edge) }
-button.main, button[aria-selected=true] { background: var(--ink); color: var(--white) }
-button.plain { background: var(--white); box-shadow: 0 0 0 1px var(--ink) }
-.stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(21rem, 30rem); gap: 1.5rem; margin-top: .8rem }
+#bar { position: fixed; inset: 0 0 auto; z-index: 10; height: 3.25rem; display: flex; align-items: center; gap: clamp(1rem, 3vw, 2.5rem); padding: 0 var(--gap); color: var(--fg); background: var(--bg) }
+.name { font: 600 1.1rem/1 var(--mono); text-decoration: none; letter-spacing: -.05em }
+#trail { flex: 1; height: 1.15rem; min-width: 3rem; overflow: visible }
+#trail path { fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke }
+#trail .all { opacity: .28 }
+#trail .done { stroke-width: 3.5 }
+nav { display: flex; gap: clamp(.9rem, 2vw, 1.6rem) }
+nav a { text-decoration: none }
+nav a:hover { text-decoration: underline }
+
+/* the story */
+#stage { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); color: var(--fg) }
+#stage > canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+#story { position: relative; z-index: 1; color: var(--fg) }
+.scene { height: calc(var(--len) * 1vh) }
+.pin { position: sticky; top: 0; height: 100vh; height: 100svh; padding: 4.5rem var(--gap) calc(var(--hud) + 1rem); display: flex; flex-direction: column; justify-content: center; pointer-events: none }
+.pin > * { max-width: min(31rem, 36vw); margin: 0 0 1rem }
+.pin a { pointer-events: auto }
+.pin h1, .pin h2 { font-size: clamp(1.7rem, 3.3vw, 3.3rem); line-height: 1.08 }
+.pin p { font-size: clamp(1.05rem, 1.35vw, 1.3rem); line-height: 1.45 }
+.pin .soft { font-size: 1.02rem; opacity: .78 }
+.pin.top { justify-content: flex-start; padding-top: clamp(4rem, 9vh, 5.5rem) }
+.pin.low { justify-content: flex-end; padding-bottom: clamp(2rem, 7vh, 5rem); flex-flow: row wrap; align-content: flex-end; justify-content: space-between; column-gap: 3rem }
+.pin.low h1 { max-width: min(44rem, 58vw) }
+.pin.low p { max-width: 24rem; align-self: flex-end }
+.pin.wide > h2 { max-width: min(68rem, 92vw) }
+.pin.wide > p { max-width: 46rem }
+.big { display: block; font: 600 clamp(1.9rem, 3.6vw, 3.6rem)/1.15 var(--mono); letter-spacing: -.07em; color: var(--sun) }
+#s-board .big { color: var(--paper) }
+.paper { color: var(--paper) }
+#listing { font: 400 clamp(.66rem, min(.92vw, 1.36vh), .95rem)/1.5 var(--mono); letter-spacing: -.035em; tab-size: 4; margin-left: -.6rem }
+#listing span { display: block; padding: 0 .6rem; white-space: pre }
+#listing .run { background: var(--sun); color: var(--plum) }
+#listing .run.wait { background: repeating-linear-gradient(-55deg, var(--sun) 0 8px, #ffe793 8px 16px) }
+#isr { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; font: 600 clamp(.8rem, 1.2vw, 1.15rem)/2.1 var(--mono); text-align: center }
+#isr span { background: var(--plum3) }
+#isr .one { background: var(--sun); color: var(--plum) }
+#isr .old { background: none; box-shadow: inset 0 0 0 1px var(--plum3); color: transparent }
+#letters { display: flex; max-width: none; margin: 0 0 .5rem -.05em; font: 600 min(14.6vw, 24vh)/1.22 var(--mono); letter-spacing: -.07em }
+#letters span { color: #47205a }
+#letters .in { color: var(--sun) }
+
+#hud { position: absolute; inset: auto 0 0; height: var(--hud); padding: 0 var(--gap); opacity: 0 }
+#lanes { display: block; width: 100%; height: calc(var(--hud) - 3.4rem) }
+.now { display: flex; align-items: center; gap: 1rem; height: 2.6rem; font: 600 clamp(1rem, 1.7vw, 1.6rem)/1 var(--mono); letter-spacing: -.055em; white-space: nowrap }
+#code { padding: .35em .5em; margin-left: -.5em }
+#code.run { background: var(--sun); color: var(--plum) }
+#code.wait { background: repeating-linear-gradient(-55deg, var(--sun) 0 9px, #ffe793 9px 18px) }
+#state { font: 400 1.05rem/1 var(--read); letter-spacing: 0 }
+#clock { margin-left: auto }
+
+#bars { list-style: none; margin: 0; padding: 0; opacity: 0 }
+#bars li { position: absolute; left: 0; right: 0; line-height: 1; transform: translateY(-50%); font-size: clamp(.82rem, 1.1vw, 1.05rem) }
+#bars li span { position: absolute; transform: translateY(-50%); white-space: nowrap }
+#bars li b { position: absolute; transform: translateY(-50%); font: 600 .92em/1 var(--mono); letter-spacing: -.05em; white-space: nowrap }
+
+/* everything below the story */
+.sheet { position: relative; z-index: 2; padding: clamp(4rem, 9vh, 7rem) var(--gap) }
+.sheet h2 { font-size: clamp(1.7rem, 3.6vw, 3.4rem); line-height: 1.1; margin-bottom: 1rem }
+.sun { background: var(--sun) } .pale { background: var(--haze) }
+.dark { background: var(--plum); color: var(--paper) }
+.lead { max-width: 50rem; margin: 0 0 1.8rem }
+
+button { font: 400 1rem/1.2 var(--read); color: var(--paper); background: var(--plum3); border: 0; border-radius: 0; padding: .6rem .9rem; cursor: pointer }
+button:hover { background: #704a81 }
+button.main, button[aria-selected=true] { background: var(--sun); color: var(--plum) }
+button.plain { background: var(--paper); color: var(--plum) }
+.tabs { display: flex; flex-wrap: wrap; gap: 3px }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(21rem, 30rem); gap: 2rem; margin-top: 1rem }
 .map { position: relative; aspect-ratio: 1724 / 711; overflow: hidden; touch-action: manipulation }
 .map canvas { position: absolute; inset: 0; width: 100%; height: 100% }
-#labels button { position: absolute; transform: translate(-50%, -50%); padding: .16rem .38rem; font-size: .82rem; line-height: 1.15; background: #ffffffe0; border-radius: 3px; white-space: nowrap; transition: box-shadow .15s }
+#labels button { position: absolute; transform: translate(-50%, -50%); padding: .18rem .4rem; font-size: .84rem; line-height: 1.15; background: #2a0a35d9; white-space: nowrap }
 #labels button.on { box-shadow: inset 0 -3px 0 var(--c) }
-#labels button:hover, #labels button[aria-pressed=true] { background: var(--ink); color: var(--white) }
+#labels button:hover, #labels button[aria-pressed=true] { background: var(--paper); color: var(--plum) }
 #labels.near button:not([aria-pressed=true]) { visibility: hidden }
 #whole { position: absolute; right: .6rem; top: .6rem }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .7rem 0 .5rem }
-.bar label { margin-left: .6rem }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: .8rem 0 .6rem }
+.bar label { margin: 0 .5rem 0 .9rem }
 .bar input { width: 5rem }
-.bar output { margin-left: auto; font: 400 .78rem/1.3 var(--mono); letter-spacing: -.03em; text-align: right; white-space: nowrap }
+.bar output { margin-left: auto; font: 400 .84rem/1.3 var(--mono); letter-spacing: -.03em; text-align: right; white-space: nowrap }
 #play { min-width: 5rem }
-input[type=range] { accent-color: var(--ink) }
+input[type=range] { accent-color: var(--sun) }
 #wave { display: block; width: 100%; height: 10rem }
 #seek { width: 100%; margin: .3rem 0 0 }
-.about { max-width: 80ch; margin: .8rem 0 0 }
+.about { max-width: 50rem; margin: 1.2rem 0 0 }
 
-aside { display: flex; flex-direction: column; min-height: 0; max-height: 44rem }
-aside h3 { font: 600 1.02rem/1.3 var(--mono); letter-spacing: -.04em; margin: 0 0 .5rem }
-aside h3 a { font: 400 .95rem/1.3 var(--read); letter-spacing: 0; margin-left: .6rem }
-.code { font: 400 .74rem/1.75 var(--mono); letter-spacing: -.035em; background: var(--wash); border-radius: 4px; padding: .5rem 0; margin: 0; overflow: auto; flex: 1 1 24rem; min-height: 14rem; tab-size: 4; position: relative }
+aside { display: flex; flex-direction: column; min-height: 0; max-height: 46rem }
+aside h3 { font: 600 1.1rem/1.3 var(--mono); letter-spacing: -.05em; margin: 0 0 .5rem }
+aside h3 a { font: 400 1rem/1.3 var(--read); letter-spacing: 0; margin-left: .6rem }
+.code { font: 400 .76rem/1.75 var(--mono); letter-spacing: -.035em; background: var(--plum2); padding: .5rem 0; margin: 0; overflow: auto; flex: 1 1 24rem; min-height: 14rem; tab-size: 4; position: relative; scrollbar-color: var(--plum3) transparent }
 .code.short { flex: 0 1 auto; min-height: 0 }
 .code.short span { white-space: pre-wrap; min-width: 0 }
-[hidden] { display: none !important }
 .code span { display: block; white-space: pre; padding: 0 .8rem; min-width: max-content }
 .code i { font-style: normal; color: var(--soft) }
-.code .run { background: var(--lit) }
-.code .run.wait { background: repeating-linear-gradient(-55deg, var(--lit) 0 7px, #fff3bf 7px 14px) }
-.code .run i { color: var(--ink) }
-.regs { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: .15rem .8rem; font: 400 .76rem/1.6 var(--mono); letter-spacing: -.03em; margin: .7rem 0 0 }
+.code .run { background: var(--sun); color: var(--plum) }
+.code .run.wait { background: repeating-linear-gradient(-55deg, var(--sun) 0 7px, #ffe793 7px 14px) }
+.code .run i { color: inherit }
+.regs { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: .15rem .8rem; font: 400 .78rem/1.6 var(--mono); letter-spacing: -.03em; margin: .7rem 0 0 }
 .regs b { font-weight: 600 }
-.regs small { display: block; font: 400 .85rem/1.2 var(--read); letter-spacing: 0; color: var(--soft) }
-.regs > div { padding: .1rem .3rem; border-radius: 3px }
-.regs .new { background: var(--lit) }
+.regs small { display: block; font: 400 .9rem/1.2 var(--read); letter-spacing: 0; color: var(--soft) }
+.regs > div { padding: .1rem .3rem }
+.regs .new { background: var(--sun); color: var(--plum) }
+.regs .new small { color: inherit }
 .say { margin: .6rem 0 0; min-height: 4.6em; white-space: pre-line }
-.block { border-top: 10px solid var(--c); padding-top: .8rem; overflow: auto }
+.block { border-top: 10px solid var(--c); padding-top: .9rem; overflow: auto }
 .block p { margin: 0 0 .7rem }
 .block dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1rem; margin: 0 0 1rem }
 .block dt { color: var(--soft) } .block dd { margin: 0 }
 
-.text { padding: 3.4rem 0 0 }
-.text p, .text ul { max-width: 78ch }
-main { padding-bottom: 5rem }
-#list { columns: 3 19rem; column-gap: 2.5rem; margin-top: 1.2rem }
-#list div { break-inside: avoid; padding: 0 0 1.1rem }
-#list strong { display: block; font-size: 1.12rem }
-#list span { color: var(--soft) }
-table { border-collapse: collapse; width: min(100%, 68rem) }
-td { padding: .5rem 1.2rem .5rem 0; vertical-align: top; border-top: 1px solid var(--edge) }
-td:first-child { font: 600 1rem/1.5 var(--mono); letter-spacing: -.04em; white-space: nowrap }
-li { margin: 0 0 .5rem }
-#limits h2:not(:first-child) { margin-top: 2.6rem }
+#list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: 0 2.5rem; margin-top: 2.5rem }
+#list a { display: block; padding: .8rem 0 1rem; text-decoration: none; border-top: 3px solid var(--plum); transition: padding .18s, background .18s }
+#list a:hover, #list a:focus-visible { background: var(--plum); color: var(--sun); padding-left: .8rem }
+#list strong { display: block; font: 600 clamp(1.15rem, 1.7vw, 1.55rem)/1.25 var(--mono); letter-spacing: -.065em }
+#numbers { margin: 2rem 0 0 }
+#numbers div { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: .2rem 3rem; align-items: center; padding: 1.1rem 0 }
+#numbers dt { font: 600 clamp(2.2rem, 6.4vw, 6.2rem)/1 var(--mono); letter-spacing: -.085em; color: var(--sun); white-space: nowrap }
+#numbers dd { margin: 0; max-width: 34rem }
+#limits { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 2rem clamp(2rem, 6vw, 6rem) }
+#limits ul { padding-left: 1.1rem; max-width: 46rem; margin: 0 } li { margin: 0 0 .6rem }
+#limits p { margin: 0 }
+
+@media (max-height: 50rem) and (min-width: 54.01rem) {
+  :root { --hud: 9.6rem }
+  .pin h1, .pin h2 { font-size: min(3.3vw, 5.4vh) } .pin p { font-size: max(1rem, 2.1vh); margin-bottom: .7rem } .big { font-size: min(3.6vw, 6vh) }
+  .now { height: 2.1rem; font-size: 1.15rem }
+}
+@media (max-height: 43rem) and (min-width: 54.01rem) { #listing { columns: 2; width: 42vw; column-gap: 1.2rem; font-size: min(.66rem, .74vw) } #s-memory .pin > * { max-width: 42vw } }
 
 @media (max-width: 66rem) {
-  .stage { grid-template-columns: minmax(0, 1fr) }
+  .bench { grid-template-columns: minmax(0, 1fr) }
   aside { max-height: none } .code { max-height: 20rem }
 }
-@media (max-width: 44rem) {
-  header, main > section { width: calc(100% - 1.6rem) }
+@media (max-width: 54rem) {
+  nav a:not(:first-child):not(:last-child) { display: none }
+  .pin, .pin.top, .pin.low { padding: 4.5rem var(--gap) calc(var(--hud) + .6rem); justify-content: flex-end }
+  .pin.low { padding-bottom: 2.5rem; align-content: flex-end; justify-content: flex-start }
+  .pin.top { justify-content: flex-start }
+  .pin > *, .pin.low h1, .pin.low p, .pin.wide > p, .pin.wide > h2 { max-width: 34rem }
+  .pin p, .pin .soft { font-size: 1rem; margin-bottom: .6rem }
+  .now { font-size: .92rem; gap: .6rem } #state { font-size: .95rem }
+  #s-pins .soft { font-size: .92rem }
+  :root { --hud: 11.5rem }
+  #listing { font-size: .64rem; line-height: 1.45; margin-bottom: 0 }
+  #limits, #numbers div { grid-template-columns: minmax(0, 1fr) }
   #labels button { font-size: .68rem; padding: .1rem .22rem }
   #labels button.small { display: none }
   .bar output { margin-left: 0; width: 100%; text-align: left }
-  td:first-child { white-space: normal }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } * { transition: none !important } }

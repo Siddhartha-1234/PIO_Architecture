@@ -3,16 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffcb1f">
 <title>Edgewise: a chip that learns protocols from text files</title>
-<meta name="description" content="Watch every register of a finished chip layout while it receives Ethernet, sends I2C or drives an LED, with the running program line beside it.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 12h4V4h5v8h5' fill='none' stroke='%23e03177' stroke-width='2.4'/%3E%3C/svg%3E">
+<meta name="description" content="Follow one word of Ethernet through the real layout of a chip. Scrolling runs its clock, and every flash is a register that changes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23ffcb1f'/%3E%3Cpath d='M1 12h4V4h5v8h5' fill='none' stroke='%232a0a35' stroke-width='2.4'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<a class="skip" href="#protocols">Skip the player</a>
-<header>
-  <a class="name" href="#top" id="top">Edgewise</a>
+<a class="skip" href="#player">Skip the story, go to the player</a>
+<header id="bar">
+  <a class="name" href="#top">Edgewise</a>
+  <svg id="trail" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path class="all"/><path class="done" pathLength="1"/></svg>
   <nav aria-label="Page">
+    <a href="#player">Player</a>
     <a href="#protocols">Protocols</a>
     <a href="#facts">Numbers</a>
     <a href="#limits">Limits</a>
@@ -20,15 +23,83 @@
   </nav>
 </header>
 
-<main>
-<section class="intro">
-  <h1>This chip has no UART, no I2C and no Ethernet receiver. It learns them from text files.</h1>
-  <p>Below is its real layout. Every flash is a register that changes while the program runs. Choose a recording, or select a part of the chip to read what it does.</p>
-</section>
+<div id="stage" aria-hidden="true">
+  <canvas id="chip"></canvas>
+  <canvas id="over"></canvas>
+  <ul id="bars"></ul>
+  <div id="hud">
+    <div class="now"><span id="code"></span><span id="state"></span><span id="clock"></span></div>
+    <canvas id="lanes"></canvas>
+  </div>
+</div>
 
-<section class="player" aria-label="Recordings">
+<main id="top">
+<div id="story">
+<section class="scene" id="s-name" style="--len:140"><div class="pin low">
+  <h1><span class="spoken">Edgewise. </span>A chip that learns protocols from text files.</h1>
+  <p>The name is built from 44,252 cells of our finished layout. Scroll, and each one goes to its real place.</p>
+</div></section>
+
+<section class="scene" id="s-chip" style="--len:165"><div class="pin top wide">
+  <h2>No UART inside. No I2C. No Ethernet receiver.</h2>
+  <p>This is the real layout, 1.72 by 0.71 mm. Two small processors in it move pins at exact times, and a protocol is a text file that you load. Follow one word of Ethernet through it.
+    <b>From here on, your scrolling is the clock.</b></p>
+</div></section>
+
+<section class="scene stop" id="s-pins" style="--len:125"><div class="pin">
+  <h2>In through the pin</h2>
+  <p>Ethernet arrives as bare edges, and no clock comes with them. Two registers catch the signal first, so that nothing from outside can upset the logic.</p>
+  <p class="soft">Each flash is a register that changes in this clock, from a simulation of the finished layout. The line only shows the order of the stops.</p>
+</div></section>
+
+<section class="scene stop" id="s-guards" style="--len:130"><div class="pin">
+  <h2>The guard waits for the edge</h2>
+  <p>Any instruction can carry a condition. It starts in the same clock in which the condition comes true. When the bar below is striped, the guard holds the program back.</p>
+  <p><strong class="big">33 to 50 ns</strong> from an edge at an input to the answer at an output.</p>
+</div></section>
+
+<section class="scene stop" id="s-memory" style="--len:135"><div class="pin">
+  <h2>15 instructions make it a receiver</h2>
+  <p>After power-up the program memory is empty. This file fills 15 of its 64 words.</p>
+  <pre id="listing"></pre>
+</div></section>
+
+<section class="scene stop" id="s-machine" style="--len:155"><div class="pin">
+  <h2>One bit every six clocks</h2>
+  <p>State machine 0 takes the level behind each edge. Then it looks away while the edge between two bits goes by. The bits enter on the left:</p>
+  <div id="isr"></div>
+  <p class="soft" id="isrtext"></p>
+</div></section>
+
+<section class="scene stop" id="s-queue" style="--len:125"><div class="pin">
+  <h2>Two letters are in</h2>
+  <p>Sixteen bits make a word, and the word moves to the queue. The host fetches it when it has time. The next bit is already on its way.</p>
+  <p><strong class="big" id="word"></strong></p>
+</div></section>
+
+<section class="scene" id="s-fast" style="--len:290"><div class="pin top wide">
+  <h2 class="spoken">The whole word arrives: Edgewise</h2>
+  <div id="letters" aria-hidden="true"></div>
+  <p id="fasttext">Now the rest, faster. So far, receiving Ethernet has run in simulation only, not on our board.</p>
+</div></section>
+
+<section class="scene stop" id="s-board" style="--len:230"><div class="pin">
+  <h2>Then we measured it</h2>
+  <p>The chip sends an Ethernet packet, and both processors rest. <b class="ink">Dark</b> is the simulated layout. <b class="paper">White</b> is our FPGA board, recorded at its pin.</p>
+  <p><strong class="big" id="match"></strong><span id="matchtext"></span></p>
+</div></section>
+
+<section class="scene" id="s-sort" style="--len:190"><div class="pin top wide">
+  <h2>The same cells, sorted by their job</h2>
+  <p>Length is cell area. The largest part is not a protocol. It is the host port with all the settings.</p>
+</div></section>
+</div>
+
+<section class="sheet dark" id="player" aria-label="Recordings">
+  <h2>Now you drive</h2>
+  <p class="lead">Choose a recording and play it, or step clock by clock. Select a part of the chip to read what it does.</p>
   <div class="tabs" role="tablist" aria-label="Recording" id="tabs"></div>
-  <div class="stage">
+  <div class="bench">
     <div class="left">
       <div class="map" id="map">
         <canvas id="cells" aria-hidden="true"></canvas><canvas id="flash" aria-hidden="true"></canvas>
@@ -51,31 +122,32 @@
   <p id="about" class="about"></p>
 </section>
 
-<section id="protocols" class="text">
-  <h2>What it speaks</h2>
-  <p>Each name leads to a text file, and the Verilog is the same for all of them. All files ran in simulation. The FPGA board spoke every one of these protocols at 60 MHz, except the two marked as
+<section id="protocols" class="sheet sun">
+  <h2>One chip, and a text file for each of these</h2>
+  <p class="lead">The Verilog is the same for all of them. All files ran in simulation. The FPGA board spoke every one of these protocols at 60 MHz, except the two marked as
     simulation only, with the programs of our test software. For 19 protocols those have the same program words as the files here, for the others they are different versions.
     <a href="https://github.com/Siddhartha-1234/PIO_Architecture/blob/main/docs/board_results.md">What each test shows, and what it does not</a>.</p>
   <div id="list"></div>
 </section>
 
-<section id="facts" class="text">
+<section id="facts" class="sheet dark">
   <h2>Numbers, and where they come from</h2>
-  <table id="numbers"></table>
+  <dl id="numbers"></dl>
 </section>
 
-<section id="limits" class="text">
-  <h2>What it cannot do</h2>
-  <ul id="limitlist"></ul>
-  <h2>Who made it</h2>
+<section id="limits" class="sheet pale">
+  <div><h2>What it cannot do</h2>
+  <ul id="limitlist"></ul></div>
+  <div><h2>Who made it</h2>
   <p>Siddhartha Agarwal and Dhruv Bhavsar, IIT Gandhinagar, for the Jane Street protocol emulator competition on Tiny Tapeout. An AI assistant (Claude) wrote most of the later Verilog, the tests, the compiler,
     the documents and this page, from plans that the team approved.
-    <a href="https://github.com/Siddhartha-1234/PIO_Architecture/blob/main/docs/verification.md#use-of-ai">What it did, and how the result was checked</a>.</p>
+    <a href="https://github.com/Siddhartha-1234/PIO_Architecture/blob/main/docs/verification.md#use-of-ai">What it did, and how the result was checked</a>.</p></div>
 </section>
 </main>
-<noscript><p class="text">The player needs JavaScript. All documents are in the <a href="https://github.com/Siddhartha-1234/PIO_Architecture">repository</a>.</p></noscript>
+<noscript><p class="sheet sun">The moving parts need JavaScript. All documents are in the <a href="https://github.com/Siddhartha-1234/PIO_Architecture">repository</a>.</p></noscript>
 <script src="data/map.js"></script>
 <script src="content.js"></script>
 <script src="app.js"></script>
+<script src="story.js"></script>
 </body>
 </html>

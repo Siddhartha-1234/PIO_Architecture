@@ -49,7 +49,7 @@ window.TEXT = {
     ["45 of 45", "test cards pass on the FPGA board at 60 MHz. They cover 28 protocols.", ["board results", "docs/board_results.md"]],
     ["192 of 192", "tests through the pins of the chip pass in simulation.", ["verification", "docs/verification.md"]],
     ["33 to 50 ns", "from an edge at an input to the answer at an output, with a guard. The range is the phase of the chip clock.", ["reaction times", "docs/architecture.md#reaction-times"]],
-    ["44,752", "cells in 1.72 x 0.71 mm, with four memories. 61.6 % of the area is used.", ["layout", "docs/shared_layout.md"]],
+    ["44,752", "cells in 1.72 x 0.71 mm, with four memories. 61.6 % of the area is used. The pictures here leave out 500 antenna and constant cells.", ["layout", "docs/shared_layout.md"]],
     ["1.41 ns", "of the 16.7 ns clock period are left at the slowest corner. At the fast corner the hold reserve is only 0.065 ns.", ["layout", "docs/shared_layout.md"]],
     ["15", "instructions receive Ethernet at 10 Mbit/s, with edges up to 8 ns early or late.", ["the program", "examples/ethernet_receive.v3"]],
   ],
