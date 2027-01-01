@@ -325,7 +325,7 @@ function signals(r, s) {
     boxes(r.marks, t, t, "#563066", css(PAPER)); name("meaning", t, t);
     for (let i = Math.max(0, m.pc.indexOf(value(m.pc, Math.max(0, start)))); i < m.pc.length && m.pc[i][0] < start + s.span; i++) {
       const a = m.pc[i][0], b = i + 1 < m.pc.length ? m.pc[i + 1][0] : r.clocks;
-      out.push([a, b, short(m, m.pc[i][1]).replace(/ guard.*/, "")]);
+      out.push([a, b, short(r, m, m.pc[i][1]).replace(/ guard.*/, "")]);
     }
     boxes(out, 2 * t, t, "#3f6fc4", css(PAPER));
     for (let i = 0; i < m.wait.length; i++) if (m.wait[i][1] && m.wait[i][0] < start + s.span && m.wait[i][0] > start - 200) boxes([[m.wait[i][0], i + 1 < m.wait.length ? m.wait[i + 1][0] : r.clocks, "", true]], 2 * t, t, css(SUN), ink);
@@ -358,7 +358,7 @@ function words(r, s) {
   put($("clock"), `clock ${k.toLocaleString("en")}`);
   if (s.rec === 0) {
     const m = r.sm["0"], pc = value(m.pc, k)[1], held = value(m.wait, k)[1];
-    put($("code"), short(m, pc)); cls($("code"), held ? "wait run" : "run"); put($("state"), held ? small ? "waits" : "waits for the edge" : "runs");
+    put($("code"), short(r, m, pc)); cls($("code"), held ? "wait run" : "run"); put($("state"), held ? small ? "waits" : "waits for the edge" : "runs");
     if (!rows) listing(r);
     for (const [n, e] of rows) cls(e, n === m.lines[pc] ? held ? "run wait" : "run" : "");
     const isr = value(m.isr, k)[1], got = clamp(Math.floor((k - 393) / 6), 0, 16), have = k >= 489 ? Math.floor((k - 489) / 6) : got;     // a bit enters every 6 clocks, the first at clock 399
@@ -403,8 +403,8 @@ function tick(t) {
   if (shown < 0 || calm || Math.abs(y - shown) > 3 * H) shown = y; else shown += (y - shown) * (1 - Math.exp(-dt / 85));
   if (Math.abs(y - shown) < .4) shown = y;
   if (intro < 1) intro = Math.min(1, intro + dt / 1900);
+  if (shown !== y || intro < 1) asked = requestAnimationFrame(tick);                             // before drawing: a picture that fails must not stop the next one
   render(shown, intro);
-  if (shown !== y || intro < 1) asked = requestAnimationFrame(tick);
 }
 function render(y, intro = 1) {
   const s = state(y);

@@ -260,7 +260,7 @@ function drawWave() {
     let i = Math.max(0, m.pc.indexOf(value(m.pc, Math.max(0, start))));
     for (; i < m.pc.length && m.pc[i][0] < start + span; i++) {
       const a = m.pc[i][0], b = i + 1 < m.pc.length ? m.pc[i + 1][0] : R.clocks;
-      out.push([a, b, short(m, m.pc[i][1])]);
+      out.push([a, b, short(R, m, m.pc[i][1])]);
     }
     const colour = M.blocks["sm" + s].color;
     boxes(out, () => tint(colour, .45));
@@ -268,9 +268,9 @@ function drawWave() {
   }
 }
 
-function short(m, pc) {
+function short(r, m, pc) {                                  // the program line of a recording, without its comment
   const line = m.lines[pc];
-  return line ? R.source.split("\n")[line - 1].replace(/#.*/, "").trim() : "";
+  return line ? r.source.split("\n")[line - 1].replace(/#.*/, "").trim() : "";
 }
 
 // ---- the panel on the right
