@@ -132,7 +132,7 @@ function chart() {                                           // one bar for each
 
 function veil(s) {                                           // where text stands, the chip fades into the ground: left of x, below y, and how much
   const y = small ? mix(H - low, H * .43, s.side) : H - low;
-  const more = H < 688 ? .12 * W : 0;                        // low screens show the program in two columns
+  const more = H <= 744 ? .12 * W : 0;                        // low screens show the program in two columns
   return [W * .33 + more, W * .47 + more, y - 26, y + 6, small ? 0 : s.side * .93, Math.max(s.hud, small ? s.side : 0)];
 }
 
