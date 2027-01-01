@@ -1,6 +1,6 @@
 # The page of Edgewise
 
-A static page: open `index.html`, no server and no build step. Nothing is loaded from other sites.
+Live: <https://siddhartha-1234.github.io/Edgewise/>. A static page: open `index.html`, no server and no build step. Nothing is loaded from other sites.
 
 **The story.** Scrolling runs the clock of the chip. The name is built from the cells of the layout, each cell goes to its real place, and the camera follows one word of Ethernet from stop to stop.
 The flashes, signals, registers and the running instruction are the recording. Made up for the page: the colours, the camera, the way a cell travels, and the white line, which only shows the order of the stops.

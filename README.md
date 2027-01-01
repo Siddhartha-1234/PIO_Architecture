@@ -134,8 +134,8 @@ You write times and rates (`500ns`, `115200baud`), the compiler works out the cl
 
 ## What is inside
 
-**[Watch the chip work](site/README.md)**: a page that plays six recordings on the real layout. Every register that changes lights up, next to the signals and the running program line. Open
-`site/index.html` in a browser, no server needed.
+**[Watch the chip work](https://siddhartha-1234.github.io/Edgewise/)**: scroll, and one word of Ethernet goes through the real layout. Below it, a player shows six recordings: every register that changes lights up,
+next to the signals and the running program line. [Where the data comes from](site/README.md). Offline: open `site/index.html`, no server needed.
 
 **[The architecture page](docs/architecture.md)**: a map of the real layout, how an instruction runs, reaction times, and why the chip is built this way.
 
