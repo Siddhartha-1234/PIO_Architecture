@@ -1,6 +1,17 @@
 name: gds
 
+# Starts by itself when a file that changes the layout is pushed to main.
+# One run takes 4 to 9 hours, so documents, tests and the compiler do not start it.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'macro/**'
+      - 'info.yaml'
+      - 'librelane_plugin_sram_pdn.py'
+      - 'odb_sram_*.py'
+      - '.github/workflows/gds.yaml'
   workflow_dispatch:
 
 jobs:
@@ -35,3 +46,13 @@ jobs:
 
       - name: GL test
         uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+
+  viewer:
+    needs: gds
+    if: github.ref == 'refs/heads/main' # there is one page, and it shows the chip on main
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write # to deploy to Pages
+      id-token: write # to verify the deployment originates from an appropriate source
+    steps:
+      - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a

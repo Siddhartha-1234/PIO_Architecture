@@ -1,0 +1,56 @@
+name: viewer
+
+# Shows the layout of a finished gds run on the page again, without a new layout.
+# Needed when the page shows another build, or when gds was run without its viewer job.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Number of the finished gds run (the last part of its address)'
+        required: true
+        default: '52681283599' # 30 Dec 2026, commit dd82e08
+
+jobs:
+  fetch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read # to read the files of the other run
+    steps:
+      - name: Get the layout of that run
+        uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          path: tt_submission
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Get the picture of that run
+        uses: actions/download-artifact@v8
+        with:
+          name: gds_render
+          path: gds_render
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # The viewer action takes both from its own run, under these names
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tt_submission
+          path: tt_submission
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gds_render
+          path: gds_render
+          if-no-files-found: error
+
+  viewer:
+    needs: fetch
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a
