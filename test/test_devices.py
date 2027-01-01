@@ -398,7 +398,7 @@ async def test_sd_card(dut):
 
     async def device():
         idle = 0
-        while True:
+        while len(seen) < 4:
             await b.edge(8, True, 50000)
             if b.level(0):
                 idle += 1
@@ -431,7 +431,7 @@ async def test_sd_card(dut):
     got = await both(b, send + wake, 3)
     for c in (command(55, 0), command(41, 0x40FF8000)):
         got += await both(b, [47] + words(c, True), 3)
-    task.cancel()
+    await with_timeout(task, 1000, "us")
     assert seen == [(0, 0), (8, 0x1AA), (55, 0), (41, 0x40FF8000)], seen
     assert got[:3] == [0x0800, 0x0001, 0xAA13]
     for k, index in enumerate((8, 55, 63)):
